@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { SESSION_DESCRIPTOR_SCHEMA } from '@atcx/contract';
+import { SESSION_LIFECYCLE_SCHEMA } from '@atcx/contract';
 import type { AtcReader } from '@stu/model';
 import { WringerError } from '@wringer/core';
 import { z } from 'zod';
@@ -8,7 +8,7 @@ import type { RunEndpoints } from '../run/run-endpoints-schema.ts';
 import { isInsideFolder } from './is-inside-folder.ts';
 
 const SESSION_GET_SCHEMA = z.object({
-  session: SESSION_DESCRIPTOR_SCHEMA.pick({ lifecycle: true }),
+  session: z.object({ lifecycle: SESSION_LIFECYCLE_SCHEMA }),
 });
 
 // Real paths, so a link in the root to another daemon's socket fails. A dead session fails here,

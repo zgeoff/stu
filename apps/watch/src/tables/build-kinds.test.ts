@@ -35,7 +35,7 @@ async function setupTest() {
       fetch: FetchHTTP,
     ) => {
       const atc = await startStubAtc(folder, {
-        major: 8,
+        major: 9,
         unknownLost: [],
         unknownStored: [],
         dropFirstReply: [],
@@ -171,7 +171,7 @@ test('it gives the stuck session kind the last activity atc reads for each sessi
   const faults = await kinds['session-stuck']?.({ stuckMin: 30 });
 
   expect(faults).toStrictEqual([
-    { key: 's2-m4x2p', line: 'session idle-lane is running with no activity for 45 min' },
+    { key: 's2-m4x2p', line: 'session idle-lane is working with no activity for 45 min' },
   ]);
 });
 

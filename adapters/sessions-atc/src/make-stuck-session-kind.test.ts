@@ -5,7 +5,7 @@ import { makeStuckSessionKind } from './make-stuck-session-kind.ts';
 import { buildMockSessionDescriptor } from './test-utils/build-mock-session-descriptor.ts';
 import { buildStubAtcReader } from './test-utils/build-stub-atc-reader.ts';
 
-test('it sees one fault keyed by the session id for a running session idle past stuckMin', async () => {
+test('it sees one fault keyed by the session id for a working session idle past stuckMin', async () => {
   const nowMs = 1_794_900_000_000;
   const idle = buildMockSessionDescriptor({ id: 's1-k9q1r', name: 'build-lane' });
   const busy = buildMockSessionDescriptor({ id: 's2-m4x2p', name: 'busy' });
@@ -13,7 +13,7 @@ test('it sees one fault keyed by the session id for a running session idle past 
   const waiting = buildMockSessionDescriptor({
     id: 's3-p7t0w',
     name: 'waiting',
-    state: 'needs_you',
+    state: 'blocked',
   });
 
   const reader = buildStubAtcReader(
@@ -30,9 +30,31 @@ test('it sees one fault keyed by the session id for a running session idle past 
   const faults = await kind({ stuckMin: 30 });
 
   expect(faults).toStrictEqual([
-    { key: 's1-k9q1r', line: 'session build-lane is running with no activity for 45 min' },
+    { key: 's1-k9q1r', line: 'session build-lane is working with no activity for 45 min' },
   ]);
 });
+
+test.each(['idle', 'blocked', 'done', 'error', 'exited'] as const)(
+  'it sees no fault for a %s session with no activity',
+  async (state) => {
+    const nowMs = 1_794_900_000_000;
+    const quiet = buildMockSessionDescriptor({ id: 's1-k9q1r', name: 'build-lane', state });
+
+    const reader = buildStubAtcReader(
+      { sessions: [quiet] },
+      { 's1-k9q1r': { lastActivityAt: nowMs - 90 * 60_000 } },
+    );
+
+    const kind = makeStuckSessionKind(
+      createSessionsAtc(reader),
+      createFakeClock({ startMs: nowMs }),
+    );
+
+    const faults = await kind({ stuckMin: 30 });
+
+    expect(faults).toStrictEqual([]);
+  },
+);
 
 test('it throws on params without stuckMin', () => {
   const kind = makeStuckSessionKind(
