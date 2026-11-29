@@ -59,11 +59,11 @@ test('it returns the socket and session of a run whose session is running', asyn
 test('it fails a run whose session harness is not running', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.check('exited')).rejects.toThrow('has harness exited, not running');
+  expect(ctx.check('exited')).rejects.toThrow('has harness exited, not running');
 });
 
 test('it fails a run whose socket is outside its root', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.check('running', ctx.outsideSocket)).rejects.toThrow('is outside the run');
+  expect(ctx.check('running', ctx.outsideSocket)).rejects.toThrow('is outside the run');
 });
