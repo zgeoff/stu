@@ -3,7 +3,6 @@ import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 
 const STUCK_PARAMS = z.object({
-  // a working session with no activity for longer than this counts as stuck
   stuckMin: z.number().positive(),
 });
 
