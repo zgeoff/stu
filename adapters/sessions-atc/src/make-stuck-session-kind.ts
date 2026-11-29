@@ -3,7 +3,7 @@ import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 
 const STUCK_PARAMS = z.object({
-  // a running session with no activity for longer than this counts as stuck
+  // a working session with no activity for longer than this counts as stuck
   stuckMin: z.number().positive(),
 });
 
@@ -18,11 +18,11 @@ export function makeStuckSessionKind(sessions: SessionsPort, clock: Pick<Clock, 
     return listed
       .filter(
         (session) =>
-          session.state === 'running' && nowMs - session.lastActivityAt > limits.stuckMin * 60_000,
+          session.state === 'working' && nowMs - session.lastActivityAt > limits.stuckMin * 60_000,
       )
       .map((session) => ({
         key: session.id,
-        line: `session ${session.name} is running with no activity for ${Math.floor((nowMs - session.lastActivityAt) / 60_000)} min`,
+        line: `session ${session.name} is working with no activity for ${Math.floor((nowMs - session.lastActivityAt) / 60_000)} min`,
       }));
   };
 }

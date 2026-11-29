@@ -92,7 +92,7 @@ export interface AtcReader {
 export interface SessionSnapshot {
   readonly id: string;
   readonly name: string;
-  readonly state: 'running' | 'needs_you' | 'done' | 'exited';
+  readonly state: 'idle' | 'working' | 'blocked' | 'done' | 'error' | 'exited';
   readonly desired: 'run' | 'sleep' | 'stop';
   readonly harness: 'running' | 'suspended' | 'exited';
 

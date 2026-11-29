@@ -1,14 +1,15 @@
-import { SESSION_DESCRIPTOR_SCHEMA } from '@atcx/contract';
+import { SESSION_LIFECYCLE_SCHEMA } from '@atcx/contract';
 import type { AtcAnswer, AtcReader, SessionSnapshot, SessionsPort } from '@stu/model';
 import { match } from 'ts-pattern';
 import { z } from 'zod';
 
-// Only the fields the session kinds read, so a change to any other field leaves them working.
-const LISTED_SESSION_SCHEMA = SESSION_DESCRIPTOR_SCHEMA.pick({
-  id: true,
-  name: true,
-  state: true,
-  lifecycle: true,
+// Only the fields the session kinds read, so a change to any other field leaves them working. The
+// contract's descriptor schema is refined, so it cannot be narrowed with pick().
+const LISTED_SESSION_SCHEMA = z.object({
+  id: z.string(),
+  name: z.string(),
+  state: z.enum(['idle', 'working', 'blocked', 'done', 'error', 'exited']),
+  lifecycle: SESSION_LIFECYCLE_SCHEMA,
 });
 
 const SESSION_LIST_SCHEMA = z.object({ sessions: z.array(LISTED_SESSION_SCHEMA) });

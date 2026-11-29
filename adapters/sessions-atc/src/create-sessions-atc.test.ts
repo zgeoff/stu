@@ -18,13 +18,29 @@ test('it lists each session with its lifecycle and its last activity from /sessi
     {
       id: 's1-k9q1r',
       name: 'build-lane',
-      state: 'running',
+      state: 'working',
       desired: 'run',
       harness: 'running',
       lastActivityAt: 1_794_900_000_000,
     },
   ]);
 });
+
+test.each(['idle', 'working', 'blocked', 'done', 'error', 'exited'] as const)(
+  'it lists a session in the %s state',
+  async (state) => {
+    const sessions = createSessionsAtc(
+      buildStubAtcReader(
+        { sessions: [buildMockSessionDescriptor({ id: 's1-k9q1r', state })] },
+        { 's1-k9q1r': { lastActivityAt: 1_794_900_000_000, prompt: null, pending: null } },
+      ),
+    );
+
+    const listed = await sessions.listSessions();
+
+    expect(listed.map((session) => session.state)).toStrictEqual([state]);
+  },
+);
 
 test('it rejects a list answer that is not a session list', () => {
   const sessions = createSessionsAtc(buildStubAtcReader({ fleet: [] }, {}));
