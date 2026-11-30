@@ -39,9 +39,8 @@ These mistakes cost the most here:
   | `skill-writing` and `deslop`    | creating or changing a skill            |
   | `verify`                        | running a feature's journey, and handing back a pull request that changes a feature's files |
 
-- The repo-sync workflow copies the shared skills from
-  [zgeoff/skills](https://github.com/zgeoff/skills), and the shared workflows, hooks and scripts
-  from [zgeoff/tools](https://github.com/zgeoff/tools), and overwrites local changes. Never edit a
+- The repo-sync workflow copies the shared workflows, hooks and scripts from
+  [zgeoff/tools](https://github.com/zgeoff/tools), and overwrites local changes. Never edit a
   synced file here. The synced files are those in the shared noslop config, plus those in
   `review.json`. When a synced file is wrong, say so in your PR description.
 
