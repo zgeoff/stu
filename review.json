@@ -10,14 +10,6 @@
     "socket.yml",
     ".claude/skill-gate.json",
     ".claude/hooks/start.ts",
-    "scripts/run-knip.sh",
-    ".agents/skills/ci-design/**",
-    ".agents/skills/code-style/**",
-    ".agents/skills/cold-read/**",
-    ".agents/skills/deslop/**",
-    ".agents/skills/docs-writing/**",
-    ".agents/skills/pr-evidence/**",
-    ".agents/skills/skill-writing/**",
-    ".agents/skills/testing/**"
+    "scripts/run-knip.sh"
   ]
 }
