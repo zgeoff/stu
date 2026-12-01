@@ -3,13 +3,20 @@
 // watcher reads its own at run time, and a package's dependency list changes what Bun loads.
 export const featurePaths = {
   'fault-messages': [
-    'apps/watch/{src/**,package.json}',
-    'modules/faults/{src/**,package.json}',
-    'libs/model/{src/**,package.json}',
-    'adapters/notifier-atc/{src/**,package.json}',
-    'adapters/probe-net/{src/**,package.json}',
-    'adapters/secrets-op/{src/**,package.json}',
-    'adapters/state-file/{src/**,package.json}',
+    'apps/watch/src/**',
+    'apps/watch/package.json',
+    'modules/faults/src/**',
+    'modules/faults/package.json',
+    'libs/model/src/**',
+    'libs/model/package.json',
+    'adapters/notifier-atc/src/**',
+    'adapters/notifier-atc/package.json',
+    'adapters/probe-net/src/**',
+    'adapters/probe-net/package.json',
+    'adapters/secrets-op/src/**',
+    'adapters/secrets-op/package.json',
+    'adapters/state-file/src/**',
+    'adapters/state-file/package.json',
   ],
 } as const satisfies Record<string, readonly string[]>;
 

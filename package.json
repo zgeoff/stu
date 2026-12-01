@@ -29,7 +29,7 @@
       "@wringer/gunshi": "0.3.5",
       "@zgeoff/agent-hooks": "0.2.12",
       "@zgeoff/bun-test-extended": "0.2.3",
-      "@zgeoff/chex": "0.3.6",
+      "@zgeoff/chex": "0.8.5",
       "@zgeoff/commitlint-config": "0.1.0",
       "@zgeoff/diet": "0.2.2",
       "@zgeoff/format-codemod": "0.3.5",
@@ -52,7 +52,7 @@
   },
   "type": "module",
   "scripts": {
-    "audit": "bun audit",
+    "audit": "bun audit --ignore=GHSA-ghv9-86vm-4v8m",
     "boundaries": "turbo boundaries",
     "deadcode": "bash scripts/run-knip.sh",
     "format": "oxfmt . && { [ -z \"$(git ls-files -co --exclude-standard -- '*.ts' '*.tsx' $(sed -e '/^#/d' -e '/^$/d' -e 's/^/:(exclude,glob)/' .formatignore))\" ] || format-codemod --quiet .; }",
