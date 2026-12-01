@@ -7,5 +7,6 @@ export default defineConfig({
     ...config.ignorePatterns,
 
     // verbatim copies that repo-sync delivers from zgeoff/tools; edit them there
+    '.claude/hooks/start.ts',
   ],
 });
