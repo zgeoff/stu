@@ -36,8 +36,8 @@ bun run test
 bun run check:docs
 ```
 
-CI runs the package scripts named in the `BUN_CHECK_SCRIPTS` repo variable. It also scans each pull
-request for secrets, and checks its title and description.
+CI runs the shared checks and the package scripts that `.github/ci.yml` lists. It also scans each
+pull request for secrets, and checks its title and description.
 
 ## Layout
 
