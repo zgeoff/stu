@@ -99,8 +99,8 @@ exception to a rule.
 
 - Leave the larger checks to CI, because the host may have little memory. On every pull request,
   the `pr / checks` job runs the shared checks, then the package scripts that `.github/ci.yml`
-  lists: `deadcode`, `format:check`, `lint:full`, `typecheck`, `boundaries`, `check:test-layout` and
-  `test`. The `Main` workflow runs the same checks on each merge to `main`, each day and on
+  lists: `deadcode`, `format:check`, `lint:full`, `typecheck`, `boundaries` and `test`.
+  The `Main` workflow runs the same checks on each merge to `main`, each day and on
   dispatch.
 - `bun verify` runs the watcher against a throwaway atc daemon, as the `verify` skill says. CI's
   `verify / gate` check fails a pull request that changes a feature's files with no fresh verdict
