@@ -67,6 +67,7 @@
     "test:related": "rig related",
     "typecheck": "tsrs --fast --noEmit && turbo run typecheck",
     "check:docs": "chex prose length links readmes skill",
+    "check:test-layout": "bun node_modules/@zgeoff/chex/src/cli.ts test-layout",
     "verify": "bun apps/verify/src/verify.ts",
     "verify:lint": "bun apps/verify/src/verify.ts lint",
     "ci:verify-gate": "bun scripts/verify-gate/run-verify-gate.ts"

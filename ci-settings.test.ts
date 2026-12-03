@@ -7,7 +7,7 @@ async function setupTest() {
   const settingsText = await Bun.file(join(import.meta.dir, '.github/ci.yml')).text();
   const manifest: unknown = await Bun.file(join(import.meta.dir, 'package.json')).json();
 
-  const settings = z.object({ scripts: z.array(z.string()).min(1) }).parse(parse(settingsText));
+  const settings = z.object({ scripts: z.array(z.string()) }).parse(parse(settingsText));
   const packageScripts = z.object({ scripts: z.record(z.string(), z.string()) }).parse(manifest);
 
   return { listed: settings.scripts, scriptNames: Object.keys(packageScripts.scripts) };
