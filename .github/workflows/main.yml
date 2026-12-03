@@ -1,5 +1,5 @@
 # Runs on each merge to main, each day and on dispatch: the shared checks of the
-# commit, after pick-tests. stu has no slow tests and no release.
+# commit, beside pick-tests. stu has no slow tests and no release.
 name: Main # repo sync and audit-fix find the workflow by this name
 
 on:
