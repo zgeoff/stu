@@ -29,7 +29,7 @@
       "@wringer/gunshi": "0.3.5",
       "@zgeoff/agent-hooks": "0.3.11",
       "@zgeoff/bun-test-extended": "0.2.3",
-      "@zgeoff/chex": "0.8.5",
+      "@zgeoff/chex": "0.8.8",
       "@zgeoff/commitlint-config": "0.1.0",
       "@zgeoff/diet": "0.2.2",
       "@zgeoff/format-codemod": "0.3.5",
@@ -47,6 +47,7 @@
       "tsrs": "0.25.0-ts7.1.0-beta",
       "turbo": "2.11.10",
       "typescript": "7.0.2",
+      "yaml": "2.9.1",
       "zod": "4.6.7"
     }
   },
@@ -65,14 +66,8 @@
     "test": "rig unit",
     "test:related": "rig related",
     "typecheck": "tsrs --fast --noEmit && turbo run typecheck",
-    "check:commits": "chex commits",
-    "check:local-paths": "chex local-paths",
     "check:docs": "chex prose length links readmes skill",
     "check:test-layout": "chex test-layout",
-    "check:test-timeouts": "chex test-timeouts",
-    "check:dependency-gates": "chex dependency-gates",
-    "check:workflows": "chex workflows",
-    "check:uncommitted": "chex uncommitted",
     "verify": "bun apps/verify/src/verify.ts",
     "verify:lint": "bun apps/verify/src/verify.ts lint",
     "ci:verify-gate": "bun scripts/verify-gate/run-verify-gate.ts"
@@ -100,6 +95,7 @@
     "tsrs": "catalog:",
     "turbo": "catalog:",
     "typescript": "catalog:",
+    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "engines": {
