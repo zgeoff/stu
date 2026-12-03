@@ -11,7 +11,7 @@
   </p>
 </div>
 
-What stu, the owner's conversation, needs to run.
+stu holds what the owner's conversation with their agents needs to run.
 
 The repo holds one program: the watcher. It checks the owner's PC and services once a minute, and
 sends stu a message when a fault opens and another when the fault recovers.
@@ -27,7 +27,7 @@ bun install
 
 ## Checks
 
-Run these before you push:
+If you change this repo, run these before you push:
 
 ```bash
 bun run typecheck
@@ -36,8 +36,9 @@ bun run test
 bun run check:docs
 ```
 
-CI runs the shared checks and the package scripts that `.github/ci.yml` lists. It also scans each
-pull request for secrets, and checks its title and description.
+CI runs the shared checks and the package scripts that [.github/ci.yml](./.github/ci.yml) lists, so
+read that file for the exact list. It also scans each pull request for secrets, and checks its title
+and description.
 
 ## Layout
 
