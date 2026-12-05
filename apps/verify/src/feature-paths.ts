@@ -49,7 +49,6 @@ export const ignoredPaths = [
   '.gitleaks.toml',
   'commitlint.config.js',
   'lefthook.yml',
-  'audit-ignores.json',
   'socket.yml',
   'review.json',
   'renovate.json',
