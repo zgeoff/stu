@@ -35,7 +35,7 @@ These mistakes cost the most here:
   | `docs-writing`                  | writing or editing any committed prose  |
   | `code-style`                    | writing, reviewing or renaming code     |
   | `testing` and `project-testing` | writing or reviewing a test             |
-  | `ci-design`                     | changing a workflow, a job or a trigger |
+  | `ci-design` and `project-ci-design` | changing a workflow, a job or a trigger |
   | `skill-writing` and `deslop`    | creating or changing a skill            |
   | `verify`                        | running a feature's journey, and handing back a pull request that changes a feature's files |
 
@@ -86,21 +86,24 @@ exception to a rule.
 
 - `bun run typecheck`, `bun run lint` and `bun run test` are the local checks. Run them before you
   push, and fix every failure. `bun run test` runs `rig unit`, which runs the tests in random order.
-- When you change a doc, a README or a skill, run `bun run check:docs`, the docs checks, and fix each failure in a file you changed.
+- When you change a doc, a README or a skill, run `bun run check:docs`, and fix each failure in a file you changed.
 - `bun run lint:full` adds the type-aware pass and the type check. Never run it locally, because
   it needs more memory than an agent's host has.
 - lefthook runs the light checks before a commit and a push: lint on the files your branch changes,
   the format check, the type check, the tests beside the changed files, and `turbo boundaries`. To
-  run the pre-push jobs before you push:
+  run the pre-push jobs before you push, and fix each job that fails:
 
   ```bash
   bun x lefthook run pre-push
   ```
 
 - Leave the larger checks to CI, because the host may have little memory. On every pull request,
-  the `pr / checks` job runs the package scripts that the `BUN_CHECK_SCRIPTS` repo variable lists.
-  When the variable is unset, the job runs `audit`, `deadcode`, `format:check`, `lint`, `typecheck`
-  and `test`.
+  the `checks` job in `pr.yml` runs the shared checks, then the package scripts that
+  `.github/ci.yml` lists: `deadcode`, `format:check`, `lint:full`, `typecheck`, `boundaries`,
+  `check:test-layout` and `test`. Read a failing script's log in that job. The `pr` job reports the
+  required `pr / checks` result from it.
+- The `Main` workflow runs the same shared checks and scripts on each merge to `main`, each day and
+  on dispatch. Commit lint, the local-paths check and the secret scan run only on pull requests.
 - `bun verify` runs the watcher against a throwaway atc daemon, as the `verify` skill says. CI's
   `verify / gate` check fails a pull request that changes a feature's files with no fresh verdict
   for that feature in its description.

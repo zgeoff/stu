@@ -1,0 +1,9 @@
+# The repo's CI settings: the package scripts every PR and every main run must pass.
+scripts:
+  - deadcode
+  - format:check
+  - lint:full
+  - typecheck
+  - boundaries
+  - check:test-layout
+  - test
