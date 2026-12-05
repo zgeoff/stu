@@ -8,12 +8,7 @@
     // never reads
     // the verify / gate workflow runs its step script through the root ci:verify-gate script
     ".": {
-      "entry": [
-        "rig.config.ts",
-        ".claude/hooks/start.ts",
-        "scripts/verify-gate/*.test.ts",
-        "ci-settings.test.ts"
-      ]
+      "entry": ["rig.config.ts", ".claude/hooks/start.ts", "scripts/verify-gate/*.test.ts"]
     },
     // the systemd unit runs the watcher's entry point by its path
     "apps/watch": { "entry": ["src/main.ts", "src/**/*.test.ts"] },

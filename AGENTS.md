@@ -35,7 +35,7 @@ These mistakes cost the most here:
   | `docs-writing`                  | writing or editing any committed prose  |
   | `code-style`                    | writing, reviewing or renaming code     |
   | `testing` and `project-testing` | writing or reviewing a test             |
-  | `ci-design`                     | changing a workflow, a job or a trigger |
+  | `ci-design` and `project-ci-design` | changing a workflow, a job or a trigger |
   | `skill-writing` and `deslop`    | creating or changing a skill            |
   | `verify`                        | running a feature's journey, and handing back a pull request that changes a feature's files |
 

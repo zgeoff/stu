@@ -27,7 +27,6 @@
         "tsrs": "catalog:",
         "turbo": "catalog:",
         "typescript": "catalog:",
-        "yaml": "catalog:",
         "zod": "catalog:",
       },
     },
@@ -218,7 +217,6 @@
     "tsrs": "0.25.0-ts7.1.0-beta",
     "turbo": "2.11.10",
     "typescript": "7.0.2",
-    "yaml": "2.9.1",
     "zod": "4.6.7",
   },
   "packages": {
