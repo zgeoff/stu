@@ -12,6 +12,16 @@ These mistakes cost the most here:
 - a behaviour change with no change to the doc that describes the behaviour;
 - anything private pushed to this public repo.
 
+## Vision
+
+Aim every design, build and review decision at these goals:
+
+- stu watches over everything you run, handles what it can, and loops you in only when you're needed.
+- stu is the glue between your tools, and does the work between them that no script can.
+- stu hears when something breaks and when it recovers, and never nags you twice about the same fault.
+- Watching something new takes a line of config, or one adapter for a new kind of thing.
+- When stu loops you in, the message gives you enough to decide without looking anything up.
+
 ## Key rules
 
 - [Before you start](#before-you-start): load the skills your work needs.
