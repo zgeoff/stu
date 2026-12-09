@@ -21,9 +21,9 @@ error shows a mask, such as `[secret at slots.0.token]`, in place of a value it 
 
 ## How to drive it
 
-No command drives this feature. For a change to it, drive the `tcp` check in
-[check-kinds](feature-check-kinds.md), which has no `op://` param, to show the watcher still runs a
-check with none. Then name each sub-feature above in `--not-reached`.
+No command drives this feature. For a change to it, run `bun verify use --feature secret-params`,
+then drive the `tcp` check in [check-kinds](feature-check-kinds.md), which has no `op://` param, to
+show the watcher still runs a check with none. Then name each sub-feature above in `--not-reached`.
 
 ## Gotchas
 

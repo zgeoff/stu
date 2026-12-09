@@ -7,7 +7,7 @@ key that stays the same from run to run. The watcher runs each check when it's d
 ## Sub-features
 
 - tcp: a `tcp` check fails while nothing answers on its host and port, with a fault keyed by the
-  host and port.
+  check id, the host and the port.
 - interval: a check with `everyMin` runs only when that many minutes have passed since its last run.
   Can't be driven: `run-watch` writes a config with no `everyMin`.
 - cannot-run: a check that throws or runs past its timeout opens a fault under its bare check id,
@@ -31,8 +31,8 @@ bun verify action run-watch --port open
 bun verify reported
 ```
 
-- `reported` shows the `tcp` check's fault, keyed by the check id and the probe port, after the
-  closed pass, and the check's last run under `lastRun` after each pass.
+- `reported` shows the `tcp` check's fault, keyed by the check id, the host and the probe port,
+  after the closed pass, and the check's last run under `lastRun` after each pass.
 - For a change to another kind, drive the `tcp` check to show the engine still opens and clears its
   faults, and name the kind in `--not-reached`.
 

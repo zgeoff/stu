@@ -164,7 +164,8 @@ command but `publish`.
 
 The registry, [`create-verify-registry.ts`](../../../apps/verify/src/create-verify-registry.ts),
 declares the target, the action, the commands, the doctor check and the features. CI runs
-`bun verify lint` on each PR, in the `pr / checks` job.
+`bun verify lint` on each PR, in the `checks` job of `pr.yml`, whose result the required
+`pr / checks` check reports.
 
 <!-- /repo -->
 

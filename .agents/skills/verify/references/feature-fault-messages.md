@@ -1,8 +1,9 @@
 # fault-messages
 
 When a check fails, the watcher sends stu one message to say the fault opened. When the check passes
-again, it sends one message to say the fault recovered. Between the two, each run sends nothing
-about that fault. The messages reach stu's atc session from a local program named `stu-watch`.
+again, it sends one message to say the fault recovered. A run that sees the same faults as the run
+before it sends nothing, unless an earlier send failed and is still owed. The messages reach stu's
+atc session from a local program named `stu-watch`.
 
 ## Sub-features
 
@@ -41,5 +42,7 @@ bun verify reported
 
 ## Gotchas
 
+- The reported file keeps what earlier passes left. When a pass left the port closed, the next
+  closed pass sends nothing, so run `bun verify up --restart` to drive the open path from the start.
 - `inbox` lists every message since `up`, the earlier passes' messages too. Read the newest ones, at
   the end of `data.messages`.

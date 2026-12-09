@@ -115,8 +115,9 @@ exception to a rule.
 - The `Main` workflow runs the same shared checks and scripts on each merge to `main`, each day and
   on dispatch. Commit lint, the local-paths check and the secret scan run only on pull requests.
 - `bun verify` runs the watcher against a throwaway atc daemon. Follow the `verify` skill to run it,
-  and drive what each feature's map in that skill names. CI runs `bun verify lint`, which checks
-  the maps and the skill against the CLI, through the `verify:lint` script in `.github/ci.yml`.
+  and drive what your change touches, as each feature's map in that skill describes. CI runs
+  `bun verify lint`, which checks the maps and the skill against the CLI, through the `verify:lint`
+  script in `.github/ci.yml`.
 
 ## Commits and pull requests
 
