@@ -78,15 +78,16 @@ These hold for every feature, so keep them here and out of each map. The help ma
 <!-- repo: conventions -->
 
 - Check a change on `local`, the one target, which is read-write. Run
-  `bun verify use --target local`, then `bun verify up`. `up` starts atc from the `atc` on your
-  `PATH`, and each `run-watch` runs your worktree's code as it is.
-- `bun verify up` starts a throwaway atc daemon in a new `/tmp/stu-verify-*` folder, the run's
-  folder, with one `claude` session, the inbox, that gets the watcher's messages. While a run is up,
-  `up` reuses it and its folder.
-- `bun verify action run-watch` runs the watcher once from your worktree, as the systemd timer does
-  each minute, with one `tcp` check, `verify-port`, on the probe port that `up` returns in
-  `data.endpoints.probePort`. `--port closed` leaves the port shut, so the check fails.
-  `--port open` listens on the port for that pass, so the check passes.
+  `bun verify use --target local`, then `bun verify up`. Here the app under test is the watcher,
+  which `up` doesn't start: `up` starts a throwaway atc daemon from the `atc` on your `PATH`, and
+  each `run-watch` runs the watcher from your worktree.
+- The daemon runs in a new `/tmp/stu-verify-*` folder, the run's folder, with one `claude` session,
+  the inbox, which stands in for stu and gets the watcher's messages. While a run is up, `up` reuses
+  it and its folder.
+- `bun verify action run-watch` runs the watcher once, as the systemd timer does each minute, with
+  one `tcp` check, `verify-port`, on the probe port that `up` returns in `data.endpoints.probePort`.
+  `--port closed` leaves the port shut, so the check fails. `--port open` listens on the port for
+  that pass, so the check passes.
 - The watcher keeps what it told stu in its reported file, in the run's folder, so each pass starts
   from what the passes before it left. Run `bun verify up --restart` for an empty file and an empty
   inbox.
