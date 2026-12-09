@@ -5,7 +5,7 @@ description:
   what you checked. Load it before you check a change to the watcher, drive a feature, or put the
   verdicts in a PR."
 metadata:
-  wringer-template: 'sha256:59f6e4e13a21'
+  wringer-template: 'sha256:30ce0ee0904c'
   wringer-command: bun verify
 ---
 
@@ -19,31 +19,31 @@ you could not check.
 
 - [Check a change](#check-a-change): drive what your change touches, `done`, then publish.
 - [What counts as proof](#what-counts-as-proof): the user's path, with trigger and end state.
-- [Drive this app](#drive-this-app): this repo's conventions and baseline.
-- [Write a map](#write-a-map): four sections, and one line for each sub-feature.
-- [Keep the map true](#keep-the-map-true): fix a wrong map in the same PR, assert no exact output,
-  and follow the item you created.
-- [Targets](#targets): a launch target, unless your task names another.
-- [Commands](#commands): `--help` before you guess a flag.
+- [Drive this app](#drive-this-app): this repo's targets, conventions and baseline.
 
 ## References
 
 - [Features](references/features.md): to find the feature your change touches, by area.
+- [Edit the skill](references/edit-the-skill.md): before you write or fix a map, or edit this skill
+  or the registry.
 - [When it goes wrong](references/when-it-goes-wrong.md): when a command fails, a feature misbehaves
   or `done` warns, and what to write in a verdict.
 - [Exit codes](references/exit-codes.md): what to do for a failed command's `error.code`.
 - [The envelope](references/envelope.md): to read a command's output, or print it in one line.
-- [Edit the skill](references/edit-the-skill.md): before you edit this skill, a map or the registry.
 
 ## Check a change
 
 A feature file is a map, with no steps to run in order. Decide what your change needs checked, and
-drive that. When anything goes wrong, read [When it goes wrong](references/when-it-goes-wrong.md).
+drive that. Run `bun verify --help` for the commands, and `bun verify <command> --help` for a
+command's flags, before you guess one. When anything goes wrong, read
+[When it goes wrong](references/when-it-goes-wrong.md).
 
 1. In [Features](references/features.md), find each feature your change touches or your task names,
    and read its map.
-2. Start the target your task names, or the first launch target in [Targets](#targets). Run
-   `bun verify doctor`. Expect: `data.passed: true`.
+2. Start the target your task names, or the first launch target in
+   [Drive this app](#drive-this-app). `up` starts a launch target's app from your worktree. `attach`
+   connects to an app that runs elsewhere, which never holds your edits. Run `bun verify doctor`.
+   Expect: `data.passed: true`.
 3. Take one feature at a time. Run `bun verify use --feature <feature>`, then drive each path your
    change can affect with the map's "How to drive it", and open each file in `evidence`.
 4. Before the next feature, run
@@ -72,103 +72,31 @@ Keep these rules in every check. A verdict is your claim that you kept them.
 
 ## Drive this app
 
-These hold for every feature, so keep them here and out of each map.
+These hold for every feature, so keep them here and out of each map. The help marks each command
+`[read]` or `[write]`, and a read-only target refuses each `[write]` command but `publish`.
 
 <!-- repo: conventions -->
 
-- `bun verify up` starts a throwaway atc daemon in a new `/tmp/stu-verify-*` folder, the run's
-  folder, with one `claude` session, the inbox, that gets the watcher's messages. While a run is up,
-  `up` reuses it and its folder.
-- `bun verify action run-watch` runs the watcher once from your worktree, as the systemd timer does
-  each minute, with one `tcp` check, `verify-port`, on the probe port that `up` returns in
-  `data.endpoints.probePort`. `--port closed` leaves the port shut, so the check fails.
-  `--port open` listens on the port for that pass, so the check passes.
+- Check a change on `local`, the one target, which is read-write. Run
+  `bun verify use --target local`, then `bun verify up`. Here the app under test is the watcher,
+  which `up` doesn't start: `up` starts a throwaway atc daemon from the `atc` on your `PATH`, and
+  each `run-watch` runs the watcher from your worktree.
+- The daemon runs in a new `/tmp/stu-verify-*` folder, the run's folder, with one `claude` session,
+  the inbox, which stands in for stu and gets the watcher's messages. While a run is up, `up` reuses
+  it and its folder.
+- `bun verify action run-watch` runs the watcher once, as the systemd timer does each minute, with
+  one `tcp` check, `verify-port`, on the probe port that `up` returns in `data.endpoints.probePort`.
+  `--port closed` leaves the port shut, so the check fails. `--port open` listens on the port for
+  that pass, so the check passes.
 - The watcher keeps what it told stu in its reported file, in the run's folder, so each pass starts
   from what the passes before it left. Run `bun verify up --restart` for an empty file and an empty
   inbox.
-
-<!-- /repo -->
-
-## Write a map
-
-Write each map in this shape, and keep it about this short:
-
-```markdown
-# <feature>
-
-<What the feature does for a user, in a sentence or two.>
-
-## Sub-features
-
-- <name>: <what exists, as a user sees it>
-- <name>: <what exists>. Can't be driven: <what blocks it>.
-
-## How a user reaches it
-
-- <each way in, such as a page and the button to press>
-
-## How to drive it
-
-<The commands that drive it, in a `wringer` block, and what each one is for.>
-
-## Gotchas
-
-- <what misleads an agent that drives this feature>
-```
-
-## Keep the map true
-
-- When a map disagrees with the app, or your change adds or changes behaviour, fix the map in the
-  same pull request.
-- Keep a map at the level of behaviour, and short enough to drive without reading the source. Split
-  a file when one of its sections needs its own preconditions.
-- When a feature needs another feature's setup, such as connecting an account, link that feature's
-  map instead of copying its steps.
-- Name what exists and what a user sees. Never assert an exact output, such as an exit code, a
-  payload or a message's full text. Never use a command flag that fails on a mismatch, such as
-  `--count`. Nothing checks a value in a map, so a map that asserts one is a test nobody runs. Put
-  that check in the repo's tests.
-- To show a write happened, find the item your check created, and show its state before and after
-  the trigger. Never compare a count with a baseline, because another check's write changes the
-  count too.
-- Mark each path the repo's commands can't drive with what blocks it, so the next agent names that
-  path in `--not-reached` and drives the closest one.
-
-## Targets
-
-`up` starts a launch target's app from your worktree, and `down` stops it. `attach` connects to an
-app that runs elsewhere and never holds your edits, and `detach` leaves it running. `use --target`
-picks the target for later commands.
-
-<!-- repo: targets -->
-
-| Target  | Start with                                            | Access     | Notes                                                                                     |
-| ------- | ----------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------- |
-| `local` | `bun verify use --target local`, then `bun verify up` | read-write | Starts atc from the `atc` on `PATH`. Each `run-watch` runs your worktree's code as it is. |
-
-<!-- /repo -->
-
-## Commands
-
-Run `bun verify --help` for the commands, each marked `[read]` or `[write]`, and
-`bun verify <command> --help` for a command's flags. A read-only target refuses each `[write]`
-command but `publish`.
-
-<!-- repo: commands -->
-
-- `bun verify inbox` lists every message the inbox got since `up`, oldest first, so the newest
-  messages are at the end.
-- `bun verify reported` reads the reported file: each fault the watcher holds, and whether it still
-  owes stu a message. Read it before and after a `run-watch` to see what the pass changed.
-
-<!-- /repo -->
-
-<!-- repo: registry -->
-
-The registry, [`create-verify-registry.ts`](../../../apps/verify/src/create-verify-registry.ts),
-declares the target, the action, the commands, the doctor check and the features. CI runs
-`bun verify lint` on each PR, in the `checks` job of `pr.yml`, whose result the required
-`pr / checks` check reports.
+- Read `bun verify reported` before and after a `run-watch`, to see what the pass changed, such as
+  whether the watcher still owes stu a message.
+- Declare the target, the action, the commands, the doctor check and the features in the registry,
+  [`create-verify-registry.ts`](../../../apps/verify/src/create-verify-registry.ts). CI runs
+  `bun verify lint` on each PR, in the `checks` job of `pr.yml`, and the required `pr / checks`
+  check reports its result.
 
 <!-- /repo -->
 
