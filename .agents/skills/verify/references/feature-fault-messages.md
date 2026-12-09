@@ -19,8 +19,9 @@ atc session from a local program named `stu-watch`.
 - memory: the reported file holds each open fault from run to run, and the fault leaves it once stu
   has its recovery message.
 - resend: a send that atc doesn't take stays owed in the reported file, and the next run sends it
-  again under the same idempotency key, or under a new one when atc can't run the old key again.
-  Can't be driven: no command makes atc refuse or drop a send.
+  again under the same idempotency key. When atc can't run the old key again, the watcher saves a
+  new key and sends again in the same run, while it has tries left. Can't be driven: no command
+  makes atc refuse or drop a send.
 
 ## How a user reaches it
 
@@ -39,8 +40,8 @@ bun verify inbox
 bun verify reported
 ```
 
-- The first `run-watch` opens the `verify-port` fault, and the second shows the quiet path: it
-  prints nothing in `data.stdout`.
+- The first `run-watch` opens the `verify-port` fault, and the second shows the quiet path: it sends
+  no message.
 - `reported` shows the fault with nothing owed while it stays open, and without it after the
   recovery. `inbox` shows the two messages from `stu-watch` at its end.
 
