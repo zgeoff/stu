@@ -74,8 +74,9 @@ These hold for every feature, so keep them here and out of each map.
 
 <!-- repo: conventions -->
 
-- Each `bun verify up` starts a throwaway atc daemon in a new `/tmp/stu-verify-*` folder, the run's
-  folder, with one `claude` session, the inbox, that gets the watcher's messages.
+- `bun verify up` starts a throwaway atc daemon in a new `/tmp/stu-verify-*` folder, the run's
+  folder, with one `claude` session, the inbox, that gets the watcher's messages. While a run is up,
+  `up` reuses it and its folder.
 - `bun verify action run-watch` runs the watcher once from your worktree, as the systemd timer does
   each minute, with one `tcp` check, `verify-port`, on the probe port that `up` returns in
   `data.endpoints.probePort`. `--port closed` leaves the port shut, so the check fails.

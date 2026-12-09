@@ -8,6 +8,7 @@ import { checkDaemon } from './daemon/check-daemon.ts';
 import { INBOX_MESSAGE_SCHEMA, readInbox } from './inbox/read-inbox.ts';
 import { openRunAtc } from './run/open-run-atc.ts';
 import { RUN_ENDPOINTS_SCHEMA } from './run/run-endpoints-schema.ts';
+import { REPORTED_FILE } from './watch/build-watch-config.ts';
 import { runWatch } from './watch/run-watch.ts';
 
 export function createVerifyRegistry(): Wringer {
@@ -51,7 +52,7 @@ export function createVerifyRegistry(): Wringer {
       run: (_args, ctx) => {
         const run = RUN_ENDPOINTS_SCHEMA.parse(ctx.endpoints);
 
-        return readReported(join(run.root, 'stu-watch.reported.json'));
+        return readReported(join(run.root, REPORTED_FILE));
       },
     })
     .check({
@@ -80,7 +81,7 @@ export function createVerifyRegistry(): Wringer {
     .feature({
       name: 'secret-params',
       summary:
-        "A check's op:// params reach its kind as values from 1Password, masked in every message (can't be driven: a run has no 1Password)",
+        "A check's op:// params reach its kind as values from 1Password, masked in every message (can't be driven: run-watch writes no op:// param)",
       area: 'Checks',
     })
     .build();
