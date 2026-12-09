@@ -11,6 +11,7 @@
     "@atcx/contract": "catalog:",
     "@stu/model": "workspace:*",
     "@stu/notifier-atc": "workspace:*",
+    "@stu/state-file": "workspace:*",
     "@wringer/core": "catalog:",
     "@wringer/gunshi": "catalog:",
     "ts-pattern": "catalog:",

@@ -25,8 +25,8 @@
       "@stylistic/eslint-plugin": "5.10.0",
       "@tsconfig/strictest": "2.0.8",
       "@types/bun": "1.4.4",
-      "@wringer/core": "0.3.1",
-      "@wringer/gunshi": "0.3.5",
+      "@wringer/core": "0.7.2",
+      "@wringer/gunshi": "0.7.3",
       "@zgeoff/agent-hooks": "0.3.11",
       "@zgeoff/bun-test-extended": "0.2.3",
       "@zgeoff/chex": "0.8.8",
@@ -68,8 +68,7 @@
     "check:docs": "chex prose length links readmes skill",
     "check:test-layout": "bun node_modules/@zgeoff/chex/src/cli.ts test-layout",
     "verify": "bun apps/verify/src/verify.ts",
-    "verify:lint": "bun apps/verify/src/verify.ts lint",
-    "ci:verify-gate": "bun scripts/verify-gate/run-verify-gate.ts"
+    "verify:lint": "bun apps/verify/src/verify.ts lint"
   },
   "devDependencies": {
     "@commitlint/cli": "catalog:",
@@ -90,11 +89,9 @@
     "lefthook": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "ts-pattern": "catalog:",
     "tsrs": "catalog:",
     "turbo": "catalog:",
-    "typescript": "catalog:",
-    "zod": "catalog:"
+    "typescript": "catalog:"
   },
   "engines": {
     "node": ">=24"

@@ -7,3 +7,4 @@ scripts:
   - boundaries
   - check:test-layout
   - test
+  - verify:lint

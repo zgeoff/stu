@@ -1,12 +1,14 @@
 import { join } from 'node:path';
+import { REPORTED_SCHEMA } from '@stu/model';
+import { readReported } from '@stu/state-file';
 import { createWringer, local } from '@wringer/core';
 import type { LaunchPlan, Wringer } from '@wringer/core';
 import { z } from 'zod';
 import { checkDaemon } from './daemon/check-daemon.ts';
-import { featurePaths, ignoredPaths, sharedPaths } from './feature-paths.ts';
 import { INBOX_MESSAGE_SCHEMA, readInbox } from './inbox/read-inbox.ts';
 import { openRunAtc } from './run/open-run-atc.ts';
 import { RUN_ENDPOINTS_SCHEMA } from './run/run-endpoints-schema.ts';
+import { REPORTED_FILE } from './watch/build-watch-config.ts';
 import { runWatch } from './watch/run-watch.ts';
 
 export function createVerifyRegistry(): Wringer {
@@ -40,6 +42,19 @@ export function createVerifyRegistry(): Wringer {
         return readInbox(openRunAtc(run.socket), run.session);
       },
     })
+    .command({
+      path: ['reported'],
+      summary:
+        "Read the watcher's reported file in the run's folder: each fault it holds, and each check's last run",
+      effect: 'read',
+      args: z.strictObject({}),
+      data: REPORTED_SCHEMA,
+      run: (_args, ctx) => {
+        const run = RUN_ENDPOINTS_SCHEMA.parse(ctx.endpoints);
+
+        return readReported(join(run.root, REPORTED_FILE));
+      },
+    })
     .check({
       name: 'daemon',
       targets: ['local'],
@@ -54,11 +69,21 @@ export function createVerifyRegistry(): Wringer {
     })
     .feature({
       name: 'fault-messages',
-      summary: 'A fault, then its recovery, reach an atc session as two messages from stu-watch',
-      paths: featurePaths['fault-messages'],
+      summary: 'stu hears once when a fault opens and once when it clears, through atc',
+      area: 'Faults',
     })
-    .shared(...sharedPaths)
-    .ignore(...ignoredPaths)
+    .feature({
+      name: 'check-kinds',
+      summary:
+        'Each check in the config looks at one thing, on its own interval, and names what it finds',
+      area: 'Checks',
+    })
+    .feature({
+      name: 'secret-params',
+      summary:
+        "A check's op:// params reach its kind as values from 1Password, masked in every message (can't be driven: run-watch writes no op:// param)",
+      area: 'Checks',
+    })
     .build();
 }
 
