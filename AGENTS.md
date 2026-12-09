@@ -47,7 +47,7 @@ Aim every design, build and review decision at these goals:
   | `testing` and `project-testing` | writing or reviewing a test             |
   | `ci-design` and `project-ci-design` | changing a workflow, a job or a trigger |
   | `skill-writing` and `deslop`    | creating or changing a skill            |
-  | `verify`                        | running a feature's journey, and handing back a pull request that changes a feature's files |
+  | `verify`                        | checking a change to the watcher in the running app, and handing back a pull request with that check |
 
 - The repo-sync workflow copies the shared workflows, hooks and scripts from
   [zgeoff/tools](https://github.com/zgeoff/tools), and overwrites local changes. Never edit a
@@ -110,13 +110,13 @@ exception to a rule.
 - Leave the larger checks to CI, because the host may have little memory. On every pull request,
   the `checks` job in `pr.yml` runs the shared checks, then the package scripts that
   `.github/ci.yml` lists: `deadcode`, `format:check`, `lint:full`, `typecheck`, `boundaries`,
-  `check:test-layout` and `test`. Read a failing script's log in that job. The `pr` job reports the
-  required `pr / checks` result from it.
+  `check:test-layout`, `test` and `verify:lint`. Read a failing script's log in that job. The `pr`
+  job reports the required `pr / checks` result from it.
 - The `Main` workflow runs the same shared checks and scripts on each merge to `main`, each day and
   on dispatch. Commit lint, the local-paths check and the secret scan run only on pull requests.
-- `bun verify` runs the watcher against a throwaway atc daemon, as the `verify` skill says. CI's
-  `verify / gate` check fails a pull request that changes a feature's files with no fresh verdict
-  for that feature in its description.
+- `bun verify` runs the watcher against a throwaway atc daemon. Follow the `verify` skill to run it,
+  and drive what each feature's map in that skill names. CI runs `bun verify lint`, which checks
+  the maps and the skill against the CLI, through the `verify:lint` script in `.github/ci.yml`.
 
 ## Commits and pull requests
 

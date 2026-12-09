@@ -7,7 +7,7 @@ export const RUN_ENDPOINTS_SCHEMA = z.object({
   runtime: z.string().min(1),
   socket: z.string().min(1),
 
-  // the atc id of the inbox session, which every message of the journey goes to
+  // the atc id of the inbox session, which every message of a run goes to
   session: z.string().min(1),
 
   // a loopback port that nothing listened on at `up`

@@ -12,7 +12,7 @@ const SESSION_GET_SCHEMA = z.object({
 });
 
 // Real paths, so a link in the root to another daemon's socket fails. A dead session fails here,
-// because atc refuses a message to it and the journey would fail later with less to go on.
+// because atc refuses a message to it and each `run-watch` would fail later with less to go on.
 export async function checkDaemon(
   atc: AtcReader,
   run: RunEndpoints,
