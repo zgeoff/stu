@@ -15,7 +15,7 @@
       "libs/*"
     ],
     "catalog": {
-      "@atcx/client": "9.0.0",
+      "@atcx/client": "9.3.0",
       "@atcx/contract": "9.3.0",
       "@commitlint/cli": "21.2.4",
       "@orpc/client": "1.16.1",

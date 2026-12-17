@@ -184,7 +184,7 @@
     },
   },
   "catalog": {
-    "@atcx/client": "9.0.0",
+    "@atcx/client": "9.3.0",
     "@atcx/contract": "9.3.0",
     "@commitlint/cli": "21.2.4",
     "@orpc/client": "1.16.1",
@@ -219,7 +219,7 @@
     "zod": "4.6.7",
   },
   "packages": {
-    "@atcx/client": ["@atcx/client@9.0.0", "", { "dependencies": { "@atcx/contract": "^9.0.0", "@orpc/client": "1.16.1", "@orpc/standard-server-peer": "1.16.1" } }, "sha512-7Q/CJkQecva9cD+RKL3r2C97gFTDyBiW2eqUVQVBRNWKRqb0RGRo9SQBqmARW1KGbrvpwmZ5WshC1sy1iLc7UA=="],
+    "@atcx/client": ["@atcx/client@9.3.0", "", { "dependencies": { "@atcx/contract": "^9.3.0", "@orpc/client": "1.16.1", "@orpc/standard-server-peer": "1.16.1" } }, "sha512-KwNZyEIAZnKMLk2HD+u/ZR0Rh4ytPJRaZZFnooaGMirdqgIRTLYDsT6rdb0w810DthJ4ZCZPFo45nEjSXvQsPw=="],
 
     "@atcx/contract": ["@atcx/contract@9.3.0", "", { "dependencies": { "@orpc/contract": "1.16.1", "zod": "4.6.7" } }, "sha512-PytY6TXLAz5Ve6+CU4XWtlKdrox+Xf8YzJu5974NQ30uegP/4gml2UuHe5NzZlaetL4o5KkXLyLxuOV9+j84Yw=="],
 
