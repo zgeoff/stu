@@ -197,7 +197,7 @@
     "@wringer/core": "0.8.0",
     "@wringer/gunshi": "0.8.0",
     "@zgeoff/agent-hooks": "0.3.11",
-    "@zgeoff/bun-test-extended": "0.2.3",
+    "@zgeoff/bun-test-extended": "0.2.4",
     "@zgeoff/chex": "0.8.8",
     "@zgeoff/commitlint-config": "0.1.2",
     "@zgeoff/diet": "0.2.2",
@@ -609,7 +609,7 @@
 
     "@zgeoff/agent-hooks": ["@zgeoff/agent-hooks@0.3.11", "", { "bin": { "agent-hooks": "dist/cli.js" } }, "sha512-2lsVceV5v/SWvsxQTu62iQZ5a0yPwdZWd9eMBX4Fv4HBhpKO/tp/96LWFJB6m8fJTN1jnilnVA71/lt3Pwmr+A=="],
 
-    "@zgeoff/bun-test-extended": ["@zgeoff/bun-test-extended@0.2.3", "", { "dependencies": { "jest-extended": "7.0.0", "jest-matcher-utils": "30.5.2" } }, "sha512-4ZNPft3LunVKp+s2esoJXSe64EaEywsu3z6Cg5/s/MJcdygmrQeAyfECioePCo5RuAIcaPfgF3lhYsPKcmVJ4w=="],
+    "@zgeoff/bun-test-extended": ["@zgeoff/bun-test-extended@0.2.4", "", { "dependencies": { "jest-extended": "7.0.0", "jest-matcher-utils": "30.5.2" } }, "sha512-pjHhfUFSQVOG97CPobmUJ3v1xbigRe5DOD+7VDoe5IIYvAOMkctmkHznj4EKKnZSpQp0b3/jqvYuzIFrpeaZMw=="],
 
     "@zgeoff/chex": ["@zgeoff/chex@0.8.8", "", { "dependencies": { "@zgeoff/std": "0.8.1", "oxc-parser": "0.160.0", "ts-pattern": "5.9.2", "yaml": "2.9.1" }, "bin": { "chex": "src/cli.ts" } }, "sha512-Gxv4QCI29yBYMPtp461CcIn65C5a6tCwhCuI43X4QeEvZj01ouPyXRvrY7AoQCKIXc4shG20XFJdGkoGJZlCuQ=="],
 

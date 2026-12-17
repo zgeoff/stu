@@ -28,7 +28,7 @@
       "@wringer/core": "0.8.0",
       "@wringer/gunshi": "0.8.0",
       "@zgeoff/agent-hooks": "0.3.11",
-      "@zgeoff/bun-test-extended": "0.2.3",
+      "@zgeoff/bun-test-extended": "0.2.4",
       "@zgeoff/chex": "0.8.8",
       "@zgeoff/commitlint-config": "0.1.2",
       "@zgeoff/diet": "0.2.2",
