@@ -204,7 +204,7 @@
     "@zgeoff/format-codemod": "0.3.5",
     "@zgeoff/oxfmt-config": "0.1.2",
     "@zgeoff/oxlint-config": "0.11.1",
-    "@zgeoff/rig": "0.3.15",
+    "@zgeoff/rig": "0.3.21",
     "@zgeoff/std": "0.8.2",
     "@zgeoff/testing": "0.5.8",
     "knip": "6.44.2",
@@ -623,7 +623,7 @@
 
     "@zgeoff/oxlint-config": ["@zgeoff/oxlint-config@0.11.1", "", { "dependencies": { "@stylistic/eslint-plugin": "5.10.0" }, "peerDependencies": { "oxlint": ">=1.78.0" } }, "sha512-Ja1TWQbOIxFk80v2YsvKLt7Hw9koRLK98yc1piQfqQuAPFL53+YAWtTOUBQgoPTrbe/F6VrBGsMTQSA5H1eJcA=="],
 
-    "@zgeoff/rig": ["@zgeoff/rig@0.3.15", "", { "dependencies": { "@zgeoff/diet": "0.3.10", "@zgeoff/std": "0.8.2", "gunshi": "1.0.0-rc.1", "ts-pattern": "5.9.2", "zod": "4.6.7" }, "bin": { "rig": "src/cli.ts" } }, "sha512-zorRwvYEMLFZ3lbi26Kc2Yxmt6i6PpqjhxhVU2r+YB7D9BEEqjH++b82tymgMtvClU1+FdwC9kzXEdepWHZQ9g=="],
+    "@zgeoff/rig": ["@zgeoff/rig@0.3.21", "", { "dependencies": { "@zgeoff/diet": "0.3.13", "@zgeoff/std": "0.8.2", "gunshi": "1.0.0-rc.13", "tiny-invariant": "1.3.3", "ts-pattern": "5.9.2", "zod": "4.6.7" }, "bin": { "rig": "src/cli.ts" } }, "sha512-/jFolOwj2IWIlyiXhFKO/YrSm664grx7IQ+IPgUBk5zTpFX3YHVJPYB+yGn1sSufunkpwzcy85l80BxVN5WR8A=="],
 
     "@zgeoff/std": ["@zgeoff/std@0.8.2", "", {}, "sha512-3GwQndxinmtbsNq8VWFFYSgtcYgBtg5PjPUNw9XyZXFqpyulndaxYaGrHr36VCN92l0NtbxDDzcnCTpflDYKFQ=="],
 
@@ -949,7 +949,7 @@
 
     "@zgeoff/format-codemod/oxc-parser": ["oxc-parser@0.155.0", "", { "dependencies": { "@oxc-project/types": "^0.155.0" }, "optionalDependencies": { "@oxc-parser/binding-android-arm-eabi": "0.155.0", "@oxc-parser/binding-android-arm64": "0.155.0", "@oxc-parser/binding-darwin-arm64": "0.155.0", "@oxc-parser/binding-darwin-x64": "0.155.0", "@oxc-parser/binding-freebsd-x64": "0.155.0", "@oxc-parser/binding-linux-arm-gnueabihf": "0.155.0", "@oxc-parser/binding-linux-arm-musleabihf": "0.155.0", "@oxc-parser/binding-linux-arm64-gnu": "0.155.0", "@oxc-parser/binding-linux-arm64-musl": "0.155.0", "@oxc-parser/binding-linux-ppc64-gnu": "0.155.0", "@oxc-parser/binding-linux-riscv64-gnu": "0.155.0", "@oxc-parser/binding-linux-riscv64-musl": "0.155.0", "@oxc-parser/binding-linux-s390x-gnu": "0.155.0", "@oxc-parser/binding-linux-x64-gnu": "0.155.0", "@oxc-parser/binding-linux-x64-musl": "0.155.0", "@oxc-parser/binding-openharmony-arm64": "0.155.0", "@oxc-parser/binding-win32-arm64-msvc": "0.155.0", "@oxc-parser/binding-win32-ia32-msvc": "0.155.0", "@oxc-parser/binding-win32-x64-msvc": "0.155.0" } }, "sha512-C/ReSf1JUFukK/zvk6jhcNibSssvas5+ktIzK7fbKVd3CedWe59C3QwHEOrEZj/4Rt9+xg0Jeis/Jv1F/KM1mw=="],
 
-    "@zgeoff/rig/@zgeoff/diet": ["@zgeoff/diet@0.3.10", "", { "bin": { "diet": "diet.sh" } }, "sha512-KAQyvnp7kCtGrk4fRNjAHwzje6W7x9ubtmDujYGHAwxdEZLQI9P+GJTHC/vlKe52n4pH36tA6p2h448AqZANUQ=="],
+    "@zgeoff/rig/gunshi": ["gunshi@1.0.0-rc.13", "", {}, "sha512-lwf4PoTV9eCEYOnZuL4YTG3gbmdA109u26TKNWOyRv5s/Db3vODZ7pfuxRPfRakHAzpm/eNYR7K1rUo9LCTCCw=="],
 
     "cliui/string-width": ["string-width@7.2.0", "", { "dependencies": { "emoji-regex": "^10.3.0", "get-east-asian-width": "^1.0.0", "strip-ansi": "^7.1.0" } }, "sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ=="],
 

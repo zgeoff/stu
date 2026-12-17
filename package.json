@@ -35,7 +35,7 @@
       "@zgeoff/format-codemod": "0.3.5",
       "@zgeoff/oxfmt-config": "0.1.2",
       "@zgeoff/oxlint-config": "0.11.1",
-      "@zgeoff/rig": "0.3.15",
+      "@zgeoff/rig": "0.3.21",
       "@zgeoff/std": "0.8.2",
       "@zgeoff/testing": "0.5.8",
       "knip": "6.44.2",
