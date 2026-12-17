@@ -29,7 +29,7 @@
       "@wringer/gunshi": "0.8.0",
       "@zgeoff/agent-hooks": "0.3.11",
       "@zgeoff/bun-test-extended": "0.2.4",
-      "@zgeoff/chex": "0.8.8",
+      "@zgeoff/chex": "0.10.8",
       "@zgeoff/commitlint-config": "0.1.2",
       "@zgeoff/diet": "0.2.2",
       "@zgeoff/format-codemod": "0.3.5",
