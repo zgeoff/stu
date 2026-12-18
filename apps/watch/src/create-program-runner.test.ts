@@ -30,7 +30,7 @@ test('it leaves stderr out of the result', async () => {
   expect(result).toStrictEqual({ code: 0, stdout: '' });
 });
 
-test('it kills a program that runs past the timeout and gives a non-zero code', async () => {
+test('it kills a program that runs past the timeout and gives exit 137 and an empty stdout', async () => {
   const ctx = setupTest();
 
   const result = await ctx.runProgram(['/bin/sh', '-c', 'exec sleep 5'], {
@@ -38,7 +38,7 @@ test('it kills a program that runs past the timeout and gives a non-zero code', 
     timeoutMs: 50,
   });
 
-  expect(result.code).not.toBe(0);
+  expect(result).toStrictEqual({ code: 137, stdout: '' });
 });
 
 test('it gives a killed program exit 137 and an empty stdout while a child it started still holds stdout open', async () => {
