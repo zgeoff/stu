@@ -2,11 +2,17 @@ import type { ProgramResult, ProgramRunOptions } from '@stu/model';
 
 // stderr is dropped unread, so nothing a program echoes there, such as a secret it was given, can
 // reach a message.
-export async function runProgram(
+export function createProgramRunner(spawn: typeof Bun.spawn) {
+  return (argv: readonly [string, ...string[]], options: ProgramRunOptions) =>
+    runProgram(spawn, argv, options);
+}
+
+async function runProgram(
+  spawn: typeof Bun.spawn,
   argv: readonly [string, ...string[]],
   options: ProgramRunOptions,
 ): Promise<ProgramResult> {
-  const child = Bun.spawn([...argv], {
+  const child = spawn([...argv], {
     env: { ...options.env },
     stdin: 'ignore',
     stdout: 'pipe',

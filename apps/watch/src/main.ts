@@ -7,8 +7,8 @@ import { createSessionsAtc } from '@stu/sessions-atc';
 import { readReported, writeReported } from '@stu/state-file';
 import { systemClock } from '@zgeoff/std';
 import packageJSON from '../package.json' with { type: 'json' };
+import { createProgramRunner } from './create-program-runner.ts';
 import { readWatchConfig } from './read-watch-config.ts';
-import { runProgram } from './run-program.ts';
 import { runWatchOnce } from './run-watch-once.ts';
 import { buildKinds } from './tables/build-kinds.ts';
 import { buildNotifiers } from './tables/build-notifiers.ts';
@@ -38,7 +38,7 @@ const result = await runWatchOnce({
   }),
   notifiers: buildNotifiers({ atc }),
   secrets: createSecretsOp({
-    run: runProgram,
+    run: createProgramRunner(Bun.spawn),
     opEnv: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '' },
 
     // from the environment, so the config holds no token; the service reads it from its env file

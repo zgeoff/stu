@@ -89,7 +89,7 @@ export function createVerifyRegistry(): Wringer {
 
 function createLaunchPlan(): LaunchPlan {
   return {
-    command: [process.execPath, join(import.meta.dir, 'daemon', 'run-local-daemon.ts')],
+    command: [process.execPath, join(import.meta.dir, 'start-local-daemon.ts')],
     ready: (line) => (line['event'] === 'ready' ? RUN_ENDPOINTS_SCHEMA.parse(line) : null),
   };
 }
