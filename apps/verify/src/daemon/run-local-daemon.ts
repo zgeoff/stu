@@ -11,10 +11,10 @@ import { parseAtcBody } from '../run/parse-atc-body.ts';
 import type { RunEndpoints } from '../run/run-endpoints-schema.ts';
 import { removeRun } from './remove-run.ts';
 
-const DAEMON_READY_TIMEOUT_MS = 30_000;
-const DAEMON_POLL_INTERVAL_MS = 100;
-
-export async function runLocalDaemon(env: Readonly<Record<string, string | undefined>>) {
+export async function runLocalDaemon(
+  env: Readonly<Record<string, string | undefined>>,
+  spawn: typeof Bun.spawn,
+) {
   // A Unix socket path holds at most 108 bytes, so the root goes under /tmp, never under the
   // caller's TMPDIR or the repo's .wringer folder, either of which can be long.
   const root = await mkdtemp('/tmp/stu-verify-');
@@ -26,7 +26,7 @@ export async function runLocalDaemon(env: Readonly<Record<string, string | undef
   let daemon: Subprocess;
 
   try {
-    daemon = await startDaemon(root, daemonEnv);
+    daemon = await startDaemon(root, daemonEnv, spawn);
   } catch (error) {
     await rm(root, { recursive: true, force: true });
 
@@ -83,7 +83,11 @@ interface DaemonEnv {
   readonly XDG_RUNTIME_DIR: string;
 }
 
-async function startDaemon(root: string, daemonEnv: DaemonEnv): Promise<Subprocess> {
+async function startDaemon(
+  root: string,
+  daemonEnv: DaemonEnv,
+  spawn: typeof Bun.spawn,
+): Promise<Subprocess> {
   await mkdir(daemonEnv.HOME);
   await mkdir(daemonEnv.XDG_RUNTIME_DIR);
   await chmod(daemonEnv.XDG_RUNTIME_DIR, 0o700);
@@ -93,7 +97,7 @@ async function startDaemon(root: string, daemonEnv: DaemonEnv): Promise<Subproce
   // Only these three variables: the session's claude inherits the daemon's environment, and the
   // caller's holds ATC_* variables and agent credentials.
   try {
-    return Bun.spawn(['atc', 'daemon'], {
+    return spawn(['atc', 'daemon'], {
       env: { ...daemonEnv },
       stdin: 'ignore',
       stdout: log,
@@ -103,6 +107,9 @@ async function startDaemon(root: string, daemonEnv: DaemonEnv): Promise<Subproce
     closeSync(log);
   }
 }
+
+const DAEMON_READY_TIMEOUT_MS = 30_000;
+const DAEMON_POLL_INTERVAL_MS = 100;
 
 async function waitForDaemon(atc: AtcClient, daemon: Subprocess) {
   const deadlineMs = performance.now() + DAEMON_READY_TIMEOUT_MS;
@@ -148,8 +155,4 @@ function readFreePort(): number {
   listener.stop(true);
 
   return port;
-}
-
-if (import.meta.main) {
-  await runLocalDaemon(process.env);
 }
