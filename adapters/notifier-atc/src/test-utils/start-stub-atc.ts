@@ -250,6 +250,10 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
 
     createInterface({ input: socket })
       .on('line', (line) => {
+        if (socket.destroyed) {
+          return;
+        }
+
         const decoded = decodePeerMessage(line);
 
         // the daemon closes the connection on a frame it cannot decode, as an older client's hello is
