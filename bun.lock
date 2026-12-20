@@ -163,7 +163,6 @@
       "name": "@stu/model",
       "dependencies": {
         "@atcx/contract": "catalog:",
-        "@orpc/contract": "catalog:",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -188,7 +187,6 @@
     "@atcx/contract": "10.0.0-rc.3",
     "@commitlint/cli": "21.2.4",
     "@orpc/client": "2.0.0-beta.55",
-    "@orpc/contract": "2.0.0-beta.55",
     "@standard-server/core": "0.16.0",
     "@standard-server/peer": "0.16.0",
     "@stylistic/eslint-plugin": "5.10.0",
