@@ -1,5 +1,4 @@
-import type { DAEMON_CONTRACT } from '@atcx/contract';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { DaemonProcedures } from '@atcx/contract';
 
 // One thing a check sees wrong now. The key is stable within its check, such as "/home" or a
 // session id, so the same fault on the next run matches it.
@@ -60,10 +59,8 @@ export interface HostPort {
 
 // The procedures of atc's published contract, as a client calls them, without the event stream:
 // of `events`, only the paged `read` is a plain call.
-type ContractProcedures = ContractRouterClient<typeof DAEMON_CONTRACT>;
-
-export type AtcProcedures = Omit<ContractProcedures, 'events'> & {
-  readonly events: Pick<ContractProcedures['events'], 'read'>;
+export type AtcProcedures = Omit<DaemonProcedures, 'events'> & {
+  readonly events: Pick<DaemonProcedures['events'], 'read'>;
 };
 
 // The atc procedures that read and change nothing.

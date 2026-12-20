@@ -27,7 +27,7 @@ async function setupTest() {
   onTestFinished(() => rm(folder, { recursive: true, force: true }));
 
   const atc = await startStubAtc(folder, {
-    major: 9,
+    major: 10,
     unknownLost: [],
     unknownStored: [],
     dropFirstReply: [],
