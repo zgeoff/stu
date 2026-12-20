@@ -244,7 +244,7 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
 
     socket.on('close', () => {
       connections.delete(socket);
-      peer.close();
+      void peer.close();
     });
 
     createInterface({ input: socket })
