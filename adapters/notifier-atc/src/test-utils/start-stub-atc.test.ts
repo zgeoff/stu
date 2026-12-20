@@ -454,6 +454,7 @@ test('it answers /session/get with the session and its last activity', async () 
       pending: null,
       result: null,
       sessionRecord: null,
+      turn: null,
     },
   });
 });

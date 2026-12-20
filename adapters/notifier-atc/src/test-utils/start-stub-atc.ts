@@ -175,6 +175,7 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
             pending: null,
             result: null,
             sessionRecord: null,
+            turn: null,
           },
         };
   };
@@ -251,7 +252,10 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
       .on('line', (line) => {
         const decoded = decodePeerMessage(line);
 
+        // the daemon closes the connection on a frame it cannot decode, as an older client's hello is
         if (!decoded.matched || !isClientPeerSendMessage(decoded.message)) {
+          socket.destroy();
+
           return;
         }
 

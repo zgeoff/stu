@@ -59,10 +59,8 @@ export interface HostPort {
 
 // The procedures of atc's published contract, as a client calls them, without the event stream:
 // of `events`, only the paged `read` is a plain call.
-type ContractProcedures = DaemonProcedures;
-
-export type AtcProcedures = Omit<ContractProcedures, 'events'> & {
-  readonly events: Pick<ContractProcedures['events'], 'read'>;
+export type AtcProcedures = Omit<DaemonProcedures, 'events'> & {
+  readonly events: Pick<DaemonProcedures['events'], 'read'>;
 };
 
 // The atc procedures that read and change nothing.
