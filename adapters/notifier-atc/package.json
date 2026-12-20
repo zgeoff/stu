@@ -19,8 +19,8 @@
   "devDependencies": {
     "@atcx/contract": "catalog:",
     "@orpc/client": "catalog:",
-    "@orpc/standard-server": "catalog:",
-    "@orpc/standard-server-peer": "catalog:",
+    "@standard-server/core": "catalog:",
+    "@standard-server/peer": "catalog:",
     "@stu/faults": "workspace:*",
     "tiny-invariant": "catalog:"
   }

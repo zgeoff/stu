@@ -3,10 +3,15 @@ import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { ORPCError } from '@orpc/client';
-import { StandardRPCJsonSerializer, StandardRPCSerializer } from '@orpc/client/standard';
-import type { StandardRequest, StandardResponse } from '@orpc/standard-server';
-import { ServerPeer } from '@orpc/standard-server-peer';
+import { ORPCError, RPCSerializer } from '@orpc/client';
+import { parseStandardUrl } from '@standard-server/core';
+import type { StandardLazyRequest, StandardResponse } from '@standard-server/core';
+import {
+  ServerPeer,
+  decodePeerMessage,
+  encodePeerMessage,
+  isClientPeerSendMessage,
+} from '@standard-server/peer';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { z } from 'zod';
@@ -225,11 +230,13 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
   const connections = new Set<Socket>();
 
   const server = createServer((socket) => {
-    const peer = new ServerPeer((message) => {
-      invariant(typeof message === 'string', 'the oRPC peer encodes each message as JSON text');
+    const peer = new ServerPeer(async (message) => {
+      const encoded = await encodePeerMessage(message);
+
+      invariant(typeof encoded === 'string', 'the oRPC peer encodes each message as JSON text');
 
       if (!socket.destroyed) {
-        socket.write(`${message}\n`);
+        socket.write(`${encoded}\n`);
       }
     });
 
@@ -242,8 +249,18 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
 
     createInterface({ input: socket })
       .on('line', (line) => {
-        void peer.message(line, (request) => {
-          const reply = replyToRequest(request.url.pathname, readRequestInput(request));
+        const decoded = decodePeerMessage(line);
+
+        if (!decoded.matched || !isClientPeerSendMessage(decoded.message)) {
+          return;
+        }
+
+        void peer.message(decoded.message, async (request) => {
+          const [pathname] = parseStandardUrl(request.url);
+
+          const input = await readRequestInput(request);
+
+          const reply = replyToRequest(pathname, input);
 
           return buildStubResponse(socket, reply);
         });
@@ -279,11 +296,18 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
 
 const INPUT_SCHEMA = z.record(z.string(), z.unknown());
 
-const SERIALIZER = new StandardRPCSerializer(new StandardRPCJsonSerializer());
+const SERIALIZER = new RPCSerializer();
 
-function readRequestInput(request: StandardRequest): Readonly<Record<string, unknown>> {
-  return INPUT_SCHEMA.parse(SERIALIZER.deserialize(request.body));
+async function readRequestInput(
+  request: StandardLazyRequest,
+): Promise<Readonly<Record<string, unknown>>> {
+  const body = await request.resolveBody();
+
+  return INPUT_SCHEMA.parse(SERIALIZER.deserialize(body));
 }
+
+// the status the stub gives every refusal; the client reads the code from the body
+const REFUSAL_STATUS = 400;
 
 // A dropped request gets no response: the stub closes the connection, and the response waits for
 // good.
@@ -299,7 +323,6 @@ function buildStubResponse(socket: Socket, reply: StubAtcReply): Promise<Standar
     )
     .with({ kind: 'refuse' }, (refusal) => {
       const error = new ORPCError<string, unknown>(refusal.code, {
-        status: 400,
         message: `stub atc: ${refusal.code}`,
         data: refusal.data,
       });
@@ -311,7 +334,7 @@ function buildStubResponse(socket: Socket, reply: StubAtcReply): Promise<Standar
       }
 
       return Promise.resolve({
-        status: error.status,
+        status: REFUSAL_STATUS,
         headers: {},
         body: SERIALIZER.serialize(error.toJSON()),
       });

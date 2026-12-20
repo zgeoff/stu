@@ -194,9 +194,11 @@ it gives. The notifier connects with the client name `stu-watch/<version>` and s
 identifies the caller from the kernel first. The systemd user service runs outside every session.
 
 `connect()` sends the contract's major version in its hello, and a daemon on another major version
-refuses the hello with `protocol_mismatch`. The send then fails, and the owed message waits in the
-reported file until the watcher moves to the daemon's version. A change to the message request shows
-as a type error when the pinned `@atcx/client` and `@atcx/contract` versions rise.
+refuses the hello with `protocol_mismatch`. A daemon that is several majors away can instead close
+the connection with no answer, which the notifier reads as `the connection closed`. Either way the
+send fails, and the owed message waits in the reported file until the watcher moves to the daemon's
+version. A change to the message request shows as a type error when the pinned `@atcx/client` and
+`@atcx/contract` versions rise.
 
 ## Limits
 

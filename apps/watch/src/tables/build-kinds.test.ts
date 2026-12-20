@@ -35,7 +35,7 @@ async function setupTest() {
       fetch: FetchHTTP,
     ) => {
       const atc = await startStubAtc(folder, {
-        major: 9,
+        major: 10,
         unknownLost: [],
         unknownStored: [],
         dropFirstReply: [],
