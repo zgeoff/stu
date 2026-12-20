@@ -3,8 +3,8 @@
 stu holds what the owner's conversation needs to run, starting with the watcher that reports when
 something breaks and when it recovers. Make one change here, for one task. Build what the task
 specifies, and keep the docs true: rewrite each sentence that your change makes false. Hand
-back an open pull request with green CI: watch its checks after each push, and fix each failure.
-Don't merge it: the repo owner merges every pull request.
+back an open pull request with green CI and every review finding fixed or answered: watch its
+checks after each push, and fix each failure. Don't merge it: Stu, boxxy or the owner merges it.
 
 These mistakes cost the most here:
 
