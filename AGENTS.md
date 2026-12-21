@@ -27,7 +27,8 @@ Aim every design, build and review decision at these goals:
 - [Before you start](#before-you-start): load the skills your work needs.
 - [Layout](#layout): put no I/O in code under `modules/` and `libs/`.
 - [Packages](#packages): one exact version per dependency, in the root catalog.
-- [Checks](#checks): run the local checks before you push. Never run the type-aware lint locally.
+- [Checks](#checks): name the test files you work on, and leave whole suites to CI. Never run the
+  type-aware lint locally.
 - [Commits and pull requests](#commits-and-pull-requests): Conventional Commits, one PR per change,
   no attribution lines.
 - [Public repo](#public-repo): nothing from your machine or anyone's private setup.
@@ -94,18 +95,18 @@ exception to a rule.
 
 ## Checks
 
-- `bun run typecheck`, `bun run lint` and `bun run test` are the local checks. Run them before you
-  push, and fix every failure. `bun run test` runs `rig unit`, which runs the tests in random order.
+- Rerun the test files you're working on by naming them: `bun run test <file>...`. `bun run test`
+  runs `rig unit`, which runs the tests in random order. The pre-push hook runs the related tests of
+  the files you push, so don't run `bun run test:related` by hand first. Leave folders and whole
+  suites to CI, because on a small host they are slow and can time out tests your change didn't
+  break.
+- Before a push, you may run `bun run lint` and `bun run typecheck` over the whole repo.
 - When you change a doc, a README or a skill, run `bun run check:docs`, and fix each failure in a file you changed.
 - `bun run lint:full` adds the type-aware pass and the type check. Never run it locally, because
   it needs more memory than an agent's host has.
-- lefthook runs the light checks before a commit and a push: lint on the files your branch changes,
-  the format check, the type check, the tests beside the changed files, and `turbo boundaries`. To
-  run the pre-push jobs before you push, and fix each job that fails:
-
-  ```bash
-  bun x lefthook run pre-push
-  ```
+- lefthook fixes the staged files before a commit. Before a push, it lints the files your branch
+  changes, runs the type check, runs the tests beside the changed files, and runs `turbo boundaries`.
+  Fix what it reports.
 
 - Leave the larger checks to CI, because the host may have little memory. On every pull request,
   the `checks` job in `pr.yml` runs the shared checks, then the package scripts that
