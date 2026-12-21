@@ -183,8 +183,8 @@
     },
   },
   "catalog": {
-    "@atcx/client": "10.0.0-rc.3",
-    "@atcx/contract": "10.0.0-rc.3",
+    "@atcx/client": "10.0.0-rc.4",
+    "@atcx/contract": "10.0.0-rc.4",
     "@commitlint/cli": "21.2.4",
     "@orpc/client": "2.0.0-beta.55",
     "@standard-server/core": "0.16.0",
@@ -217,9 +217,9 @@
     "zod": "4.6.7",
   },
   "packages": {
-    "@atcx/client": ["@atcx/client@10.0.0-rc.3", "", { "dependencies": { "@atcx/contract": "^10.0.0-rc.3", "@orpc/client": "2.0.0-beta.55", "@standard-server/peer": "0.16.0" } }, "sha512-5Vd/l0xTLItU5plKMhnPbEdH0CEAK9mGTtNJjW/UNrpFGb2p19ZyWtepBtdMR7kg9dE5A0wD+tYza07ZaduueQ=="],
+    "@atcx/client": ["@atcx/client@10.0.0-rc.4", "", { "dependencies": { "@atcx/contract": "^10.0.0-rc.4", "@orpc/client": "2.0.0-beta.55", "@standard-server/peer": "0.16.0" } }, "sha512-dWWidXOBBLmP2oeOxJqAjmbPmdCXd7m5PgVOLXHdpMzex8T4LsdlJLDylWufKKidFaUFy/FNPYLtkcf4JmtWEg=="],
 
-    "@atcx/contract": ["@atcx/contract@10.0.0-rc.3", "", { "dependencies": { "@orpc/contract": "2.0.0-beta.55", "zod": "4.6.7" } }, "sha512-LyyshIG1tDDDiukh1Xbt0CBMf7QBDe2iQ+kvNLqr25yJt5ViywSMwT5XUPKQ3998n0t+7m2CaXnLAiQDMsL+Wg=="],
+    "@atcx/contract": ["@atcx/contract@10.0.0-rc.4", "", { "dependencies": { "@orpc/contract": "2.0.0-beta.55", "zod": "4.6.7" } }, "sha512-i+iU4LWXYANSZD1cOhvktFwYN+GUs/HNsd33XImdBlab3PsjraNvJTf+M1Uu9m/uF/F81haOAJ32arJUDGDmxg=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
