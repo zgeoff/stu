@@ -27,7 +27,8 @@ Aim every design, build and review decision at these goals:
 - [Before you start](#before-you-start): load the skills your work needs.
 - [Layout](#layout): put no I/O in code under `modules/` and `libs/`.
 - [Packages](#packages): one exact version per dependency, in the root catalog.
-- [Checks](#checks): run the local checks before you push. Never run the type-aware lint locally.
+- [Checks](#checks): name the test files you work on, and leave whole-repo runs to CI. Never run the
+  type-aware lint locally.
 - [Commits and pull requests](#commits-and-pull-requests): Conventional Commits, one PR per change,
   no attribution lines.
 - [Public repo](#public-repo): nothing from your machine or anyone's private setup.
@@ -94,8 +95,14 @@ exception to a rule.
 
 ## Checks
 
-- `bun run typecheck`, `bun run lint` and `bun run test` are the local checks. Run them before you
-  push, and fix every failure. `bun run test` runs `rig unit`, which runs the tests in random order.
+- Rerun the test files you're working on by naming them: `bun run test <file>...`. `bun run test`
+  runs `rig unit`, which runs the tests in random order. The pre-push hook runs the related tests of
+  the files you push, so don't run `bun run test:related` by hand first. Leave folders and whole
+  suites to CI, because on a small host they are slow and can time out tests your change didn't
+  break.
+- A bare `bun run lint` or `bun run typecheck` refuses outside CI. To check your work before a push,
+  lint named files with `bun run lint <file>...`, or run `bun run typecheck` in one package's
+  folder.
 - When you change a doc, a README or a skill, run `bun run check:docs`, and fix each failure in a file you changed.
 - `bun run lint:full` adds the type-aware pass and the type check. Never run it locally, because
   it needs more memory than an agent's host has.
