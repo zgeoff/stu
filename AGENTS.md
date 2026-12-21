@@ -106,13 +106,9 @@ exception to a rule.
 - When you change a doc, a README or a skill, run `bun run check:docs`, and fix each failure in a file you changed.
 - `bun run lint:full` adds the type-aware pass and the type check. Never run it locally, because
   it needs more memory than an agent's host has.
-- lefthook runs the light checks before a commit and a push: lint on the files your branch changes,
-  the format check, the type check, the tests beside the changed files, and `turbo boundaries`. To
-  run the pre-push jobs before you push, and fix each job that fails:
-
-  ```bash
-  bun x lefthook run pre-push
-  ```
+- lefthook fixes the staged files before a commit. Before a push, it lints the files your branch
+  changes, runs the type check, runs the tests beside the changed files, and runs `turbo boundaries`.
+  Fix what it reports.
 
 - Leave the larger checks to CI, because the host may have little memory. On every pull request,
   the `checks` job in `pr.yml` runs the shared checks, then the package scripts that
