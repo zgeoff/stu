@@ -30,7 +30,7 @@
       "@zgeoff/bun-test-extended": "0.2.4",
       "@zgeoff/chex": "0.10.10",
       "@zgeoff/commitlint-config": "0.1.2",
-      "@zgeoff/diet": "0.3.13",
+      "@zgeoff/diet": "0.3.15",
       "@zgeoff/format-codemod": "0.4.2",
       "@zgeoff/oxfmt-config": "0.1.2",
       "@zgeoff/oxlint-config": "0.16.13",
