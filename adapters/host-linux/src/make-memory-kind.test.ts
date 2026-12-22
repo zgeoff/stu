@@ -69,3 +69,11 @@ test('it sees no fault when memory is within both limits', async () => {
 
   expect(faults).toStrictEqual([]);
 });
+
+test('it throws an unrecognized_keys issue that names an unknown param', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.kind({ minAvailablePct: 10, maxFullAv60: 20 })).rejects.toMatchObject({
+    issues: [{ code: 'unrecognized_keys', keys: ['maxFullAv60'] }],
+  });
+});

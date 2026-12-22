@@ -2,7 +2,7 @@ import type { Kind, SessionsPort } from '@stu/model';
 import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 
-const STUCK_PARAMS = z.object({
+const STUCK_PARAMS = z.strictObject({
   stuckMin: z.number().positive(),
 });
 

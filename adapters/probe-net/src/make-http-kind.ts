@@ -2,7 +2,7 @@ import type { Kind, NetPort } from '@stu/model';
 import { match } from 'ts-pattern';
 import { z } from 'zod';
 
-const HTTP_PARAMS = z.object({
+const HTTP_PARAMS = z.strictObject({
   url: z.url(),
 
   // the one status that counts as up; left out, any status under 400 does

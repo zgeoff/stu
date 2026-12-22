@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseMeminfo } from './parse-meminfo.ts';
 import { parseMemoryPressure } from './parse-memory-pressure.ts';
 
-const MEMORY_PARAMS = z.object({
+const MEMORY_PARAMS = z.strictObject({
   // a fault below this share of memory available
   minAvailablePct: z.number().min(0).max(100),
 
