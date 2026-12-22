@@ -42,11 +42,11 @@ test('it sees one fault keyed by the session id for a session atc wants running 
   ]);
 });
 
-test('it throws an unrecognized_keys issue that names an unknown param', () => {
+test('it throws an unrecognized_keys issue that names an unknown param', async () => {
   const reader = buildStubAtcReader({ sessions: [] }, {});
   const kind = makeDeadSessionKind(createSessionsAtc(reader));
 
-  expect(kind({ stuckMin: 30 })).rejects.toMatchObject({
+  await expect(kind({ stuckMin: 30 })).rejects.toMatchObject({
     issues: [
       {
         code: 'unrecognized_keys',

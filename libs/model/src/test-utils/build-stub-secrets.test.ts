@@ -1,18 +1,18 @@
 import { expect, test } from 'bun:test';
 import { buildStubSecrets } from './build-stub-secrets.ts';
 
-test('it answers a reference it holds with its value', () => {
+test('it answers a reference it holds with its value', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/credential': 'test-secret-a' });
   const answer = stub.secrets.readSecret('op://vault-test/item-a/credential');
 
-  expect(answer).resolves.toStrictEqual({ kind: 'read', value: 'test-secret-a' });
+  await expect(answer).resolves.toStrictEqual({ kind: 'read', value: 'test-secret-a' });
 });
 
-test('it answers a reference it does not hold as unread', () => {
+test('it answers a reference it does not hold as unread', async () => {
   const stub = buildStubSecrets({});
   const answer = stub.secrets.readSecret('op://vault-test/item-b/credential');
 
-  expect(answer).resolves.toStrictEqual({
+  await expect(answer).resolves.toStrictEqual({
     kind: 'unread',
     reason: 'the stub holds no such secret',
   });

@@ -81,7 +81,7 @@ test('it rejects a config whose check ids repeat', async () => {
     ],
   });
 
-  expect(readWatchConfig(configPath)).rejects.toThrow('each check id must be unique');
+  await expect(readWatchConfig(configPath)).rejects.toThrow('each check id must be unique');
 });
 
 test('it rejects a check id that holds a colon', async () => {
@@ -91,7 +91,7 @@ test('it rejects a check id that holds a colon', async () => {
     checks: [{ id: 'a:b', kind: 'tcp' }],
   });
 
-  expect(readWatchConfig(configPath)).rejects.toThrow('a check id holds only a-z, 0-9 and -');
+  await expect(readWatchConfig(configPath)).rejects.toThrow('a check id holds only a-z, 0-9 and -');
 });
 
 test('it rejects a config with a top-level atc block and no notify block', async () => {
@@ -104,5 +104,5 @@ test('it rejects a config with a top-level atc block and no notify block', async
     JSON.stringify({ atc: { session: 's-stu' }, statePath: 'reported.json', checks: [] }),
   );
 
-  expect(readWatchConfig(configPath)).rejects.toThrow('notify');
+  await expect(readWatchConfig(configPath)).rejects.toThrow('notify');
 });

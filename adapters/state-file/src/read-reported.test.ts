@@ -26,5 +26,5 @@ test('it rejects a file that is not a reported state', async () => {
 
   await writeFile(path, '{"faults": []}');
 
-  expect(readReported(path)).rejects.toThrow();
+  await expect(readReported(path)).rejects.toThrow();
 });

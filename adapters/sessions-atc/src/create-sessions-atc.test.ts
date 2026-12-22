@@ -42,10 +42,10 @@ test.each(['idle', 'working', 'blocked', 'done', 'error', 'exited'] as const)(
   },
 );
 
-test('it rejects a list answer that is not a session list', () => {
+test('it rejects a list answer that is not a session list', async () => {
   const sessions = createSessionsAtc(buildStubAtcReader({ fleet: [] }, {}));
 
-  expect(sessions.listSessions()).rejects.toThrow();
+  await expect(sessions.listSessions()).rejects.toThrow();
 });
 
 test.each<[AtcAnswer, string]>([
@@ -57,8 +57,8 @@ test.each<[AtcAnswer, string]>([
     { kind: 'unreached', reason: 'atc gave no answer in 200 ms' },
     'atc read /session/list failed: atc gave no answer in 200 ms',
   ],
-])('it rejects with the cause when atc gives %o', (answer, cause) => {
+])('it rejects with the cause when atc gives %o', async (answer, cause) => {
   const sessions = createSessionsAtc({ read: () => Promise.resolve(answer) });
 
-  expect(sessions.listSessions()).rejects.toThrow(cause);
+  await expect(sessions.listSessions()).rejects.toThrow(cause);
 });

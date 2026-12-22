@@ -29,16 +29,16 @@ test('it sees no fault when the port takes the connection', async () => {
   expect(faults).toStrictEqual([]);
 });
 
-test('it throws on params without a port', () => {
+test('it throws on params without a port', async () => {
   const ctx = setupTest();
 
-  expect(ctx.kind({ host: '127.0.0.1' })).rejects.toThrow();
+  await expect(ctx.kind({ host: '127.0.0.1' })).rejects.toThrow();
 });
 
-test('it throws an unrecognized_keys issue that names an unknown param', () => {
+test('it throws an unrecognized_keys issue that names an unknown param', async () => {
   const ctx = setupTest();
 
-  expect(ctx.kind({ host: '127.0.0.1', port: 2222, timeoutMS: 1000 })).rejects.toMatchObject({
+  await expect(ctx.kind({ host: '127.0.0.1', port: 2222, timeoutMS: 1000 })).rejects.toMatchObject({
     issues: [
       {
         code: 'unrecognized_keys',

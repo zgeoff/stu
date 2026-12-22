@@ -11,14 +11,14 @@ test('it gives each fault answer in turn', async () => {
   expect(second).toStrictEqual([]);
 });
 
-test('it rejects with the error answer', () => {
+test('it rejects with the error answer', async () => {
   const kind = makeStubKind([new Error('cannot look')]);
 
-  expect(kind({})).rejects.toThrow('cannot look');
+  await expect(kind({})).rejects.toThrow('cannot look');
 });
 
-test('it throws once its answers run out', () => {
+test('it throws once its answers run out', async () => {
   const kind = makeStubKind([]);
 
-  expect(kind({})).rejects.toThrow('ran out');
+  await expect(kind({})).rejects.toThrow('ran out');
 });

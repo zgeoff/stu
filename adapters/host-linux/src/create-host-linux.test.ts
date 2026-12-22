@@ -42,7 +42,7 @@ test('#readMemoryPressure reads the memory pressure file under the proc root', a
 test('#readMemoryPressure rejects on a host without memory pressure', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.host.readMemoryPressure()).rejects.toThrow('ENOENT');
+  await expect(ctx.host.readMemoryPressure()).rejects.toThrow('ENOENT');
 });
 
 test('#readDiskUsage gives df a header and one line for each path', async () => {
@@ -55,5 +55,5 @@ test('#readDiskUsage gives df a header and one line for each path', async () => 
 test('#readDiskUsage rejects for a path that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.host.readDiskUsage([join(ctx.folder, 'missing')])).rejects.toThrow();
+  await expect(ctx.host.readDiskUsage([join(ctx.folder, 'missing')])).rejects.toThrow();
 });

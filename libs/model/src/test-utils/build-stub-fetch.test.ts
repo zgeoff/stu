@@ -8,14 +8,14 @@ test('it answers a path with each of its answers in turn, whatever the host', as
 
   const second = await stub.fetch(new URL('https://second.example.invalid/a'), {});
 
-  expect(second.text()).resolves.toBe('two');
+  await expect(second.text()).resolves.toBe('two');
 });
 
-test('it rejects with an Error answer', () => {
+test('it rejects with an Error answer', async () => {
   const stub = buildStubFetch({ '/a': [new TypeError('connection refused')] });
   const answer = stub.fetch(new URL('https://api.example.invalid/a'), {});
 
-  expect(answer).rejects.toThrowWithMessage(TypeError, 'connection refused');
+  await expect(answer).rejects.toThrowWithMessage(TypeError, 'connection refused');
 });
 
 test('it rejects once a path has no answers left', async () => {
@@ -25,14 +25,14 @@ test('it rejects once a path has no answers left', async () => {
 
   const second = stub.fetch(new URL('https://api.example.invalid/a'), {});
 
-  expect(second).rejects.toThrow();
+  await expect(second).rejects.toThrow();
 });
 
-test('it rejects a path it has no answers for', () => {
+test('it rejects a path it has no answers for', async () => {
   const stub = buildStubFetch({});
   const answer = stub.fetch(new URL('https://api.example.invalid/b'), {});
 
-  expect(answer).rejects.toThrowWithMessage(Error, 'the stub fetch has no answers for /b');
+  await expect(answer).rejects.toThrowWithMessage(Error, 'the stub fetch has no answers for /b');
 });
 
 test('it records the method, path, query, headers and body of each request', async () => {
@@ -49,7 +49,7 @@ test('it records the method, path, query, headers and body of each request', asy
   ]);
 });
 
-test('it rejects a hang answer with the reason of its signal once the signal aborts', () => {
+test('it rejects a hang answer with the reason of its signal once the signal aborts', async () => {
   const stub = buildStubFetch({ '/a': ['hang'] });
 
   const request = new AbortController();
@@ -58,5 +58,5 @@ test('it rejects a hang answer with the reason of its signal once the signal abo
 
   request.abort(new DOMException('no answer in time', 'TimeoutError'));
 
-  expect(answer).rejects.toThrowWithMessage(DOMException, 'no answer in time');
+  await expect(answer).rejects.toThrowWithMessage(DOMException, 'no answer in time');
 });

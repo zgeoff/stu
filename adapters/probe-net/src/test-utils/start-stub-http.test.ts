@@ -9,9 +9,9 @@ test('it answers each request with its status and a redirect header', async () =
   expect([response.status, response.headers.get('location')]).toStrictEqual([302, '/elsewhere']);
 });
 
-test('it gives no answer when its status is null', () => {
+test('it gives no answer when its status is null', async () => {
   const listener = startStubHTTP(null);
   const request = fetch(`http://127.0.0.1:${listener.port}/`, { signal: AbortSignal.timeout(100) });
 
-  expect(request).rejects.toThrow();
+  await expect(request).rejects.toThrow();
 });

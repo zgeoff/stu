@@ -56,20 +56,20 @@ test.each(['idle', 'blocked', 'done', 'error', 'exited'] as const)(
   },
 );
 
-test('it throws on params without stuckMin', () => {
+test('it throws on params without stuckMin', async () => {
   const kind = makeStuckSessionKind(
     createSessionsAtc(buildStubAtcReader({ sessions: [] }, {})),
     createFakeClock({ startMs: 1_794_900_000_000 }),
   );
 
-  expect(kind({})).rejects.toThrow();
+  await expect(kind({})).rejects.toThrow();
 });
 
-test('it throws an unrecognized_keys issue that names an unknown param', () => {
+test('it throws an unrecognized_keys issue that names an unknown param', async () => {
   const reader = buildStubAtcReader({ sessions: [] }, {});
   const kind = makeStuckSessionKind(createSessionsAtc(reader), createFakeClock({ startMs: 0 }));
 
-  expect(kind({ stuckMin: 30, idleMin: 60 })).rejects.toMatchObject({
+  await expect(kind({ stuckMin: 30, idleMin: 60 })).rejects.toMatchObject({
     issues: [
       {
         code: 'unrecognized_keys',

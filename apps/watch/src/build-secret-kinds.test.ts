@@ -72,7 +72,7 @@ test('it gives the kind params that hold no reference as they are, and reads not
   ]);
 });
 
-test('it throws naming the path of the first unread reference, never the reference', () => {
+test('it throws naming the path of the first unread reference, never the reference', async () => {
   const quota = makeStubKind([[]]);
   const stub = buildStubSecrets({ 'op://vault-test/item-a/credential': 'test-secret-a' });
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
@@ -85,7 +85,7 @@ test('it throws naming the path of the first unread reference, never the referen
     ],
   });
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     'the secret at slots.1.token: the stub holds no such secret',
   );
@@ -146,19 +146,19 @@ test('it keeps the faults of two read values apart once it masks them', async ()
   ]);
 });
 
-test('it masks a read value in the message a kind throws', () => {
+test('it masks a read value in the message a kind throws', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/id': 'test-secret-id' });
   const quota = makeStubKind([new Error('slot test-secret-id: the messages API answered 401')]);
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
   const run = kinds['quota-anthropic']?.({ slots: [{ id: 'op://vault-test/item-a/id' }] });
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     'slot [secret at slots.0.id]: the messages API answered 401',
   );
 });
 
-test('it masks a read value that a kind throws as a bare string', () => {
+test('it masks a read value that a kind throws as a bare string', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/token': 'test-secret-token' });
 
   const kinds = buildSecretKinds(
@@ -179,10 +179,10 @@ test('it masks a read value that a kind throws as a bare string', () => {
 
   const run = kinds['alerts-prometheus']?.({ token: 'op://vault-test/item-a/token' });
 
-  expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
+  await expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
 });
 
-test('it masks a read value in an unknown param a kind refuses, and keeps the zod issue', () => {
+test('it masks a read value in an unknown param a kind refuses, and keeps the zod issue', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/host': 'web' });
 
   const kinds = buildSecretKinds(
@@ -200,7 +200,7 @@ test('it masks a read value in an unknown param a kind refuses, and keeps the zo
 
   const run = kinds['tcp']?.({ host: 'op://vault-test/item-a/host', port: 2222, webTimeout: 1000 });
 
-  expect(run).rejects.toMatchObject({
+  await expect(run).rejects.toMatchObject({
     issues: [
       {
         code: 'unrecognized_keys',
@@ -212,7 +212,7 @@ test('it masks a read value in an unknown param a kind refuses, and keeps the zo
   });
 });
 
-test('it masks a read value that a kind throws before it returns a promise', () => {
+test('it masks a read value that a kind throws before it returns a promise', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/token': 'test-secret-token' });
 
   const kinds = buildSecretKinds(
@@ -226,10 +226,10 @@ test('it masks a read value that a kind throws before it returns a promise', () 
 
   const run = kinds['alerts-axiom']?.({ token: 'op://vault-test/item-a/token' });
 
-  expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
+  await expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
 });
 
-test('it masks a read value with a quote in an unknown param a kind refuses', () => {
+test('it masks a read value with a quote in an unknown param a kind refuses', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/host': 'we"b' });
 
   const kinds = buildSecretKinds(
@@ -247,16 +247,16 @@ test('it masks a read value with a quote in an unknown param a kind refuses', ()
 
   const run = kinds['tcp']?.({ host: 'op://vault-test/item-a/host', 'we"bTimeout': 1000 });
 
-  expect(run).rejects.toMatchObject({
+  await expect(run).rejects.toMatchObject({
     issues: [{ message: 'Unrecognized key: "[secret at host]Timeout"' }],
   });
 });
 
-test('it writes a param path that holds $$ into the mask as it is', () => {
+test('it writes a param path that holds $$ into the mask as it is', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/token': 'test-secret-token' });
   const axiom = makeStubKind([new Error('bad token test-secret-token')]);
   const kinds = buildSecretKinds({ 'alerts-axiom': axiom }, stub.secrets);
   const run = kinds['alerts-axiom']?.({ $$: 'op://vault-test/item-a/token' });
 
-  expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at $$]');
+  await expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at $$]');
 });
