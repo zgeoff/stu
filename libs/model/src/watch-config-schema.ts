@@ -28,7 +28,7 @@ export const WATCH_CONFIG_SCHEMA = z.object({
   checks: z
     .array(CHECK_CONFIG_SCHEMA)
     .refine((checks) => new Set(checks.map((check) => check.id)).size === checks.length, {
-      message: 'each check id must be unique',
+      error: 'each check id must be unique',
     }),
 });
 
