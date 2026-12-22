@@ -51,10 +51,10 @@ test('it sees one fault with the reason when the url gives no answer', async () 
   ]);
 });
 
-test('it throws an unrecognized_keys issue that names an unknown param', () => {
+test('it throws an unrecognized_keys issue that names an unknown param', async () => {
   const ctx = setupTest();
 
-  expect(ctx.kind({ url: 'http://127.0.0.1:9/health', stauts: 204 })).rejects.toMatchObject({
+  await expect(ctx.kind({ url: 'http://127.0.0.1:9/health', stauts: 204 })).rejects.toMatchObject({
     issues: [
       {
         code: 'unrecognized_keys',

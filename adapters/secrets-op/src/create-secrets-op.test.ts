@@ -44,15 +44,15 @@ test.each<[string, ProgramResult, string]>([
     'op read failed (exit 1)',
   ],
   ['op read exits 0 with an empty value', { code: 0, stdout: '\n' }, 'op read failed (exit 0)'],
-])('it answers unread without the reference when %s', (_case, result, reason) => {
+])('it answers unread without the reference when %s', async (_case, result, reason) => {
   const ctx = setupTest();
   const secrets = ctx.createSecrets(() => Promise.resolve(result), 'ops-test-token');
   const answer = secrets.readSecret('op://vault-test/item-a/credential');
 
-  expect(answer).resolves.toStrictEqual({ kind: 'unread', reason });
+  await expect(answer).resolves.toStrictEqual({ kind: 'unread', reason });
 });
 
-test('it answers unread when op cannot start', () => {
+test('it answers unread when op cannot start', async () => {
   const ctx = setupTest();
 
   const secrets = ctx.createSecrets(
@@ -62,7 +62,7 @@ test('it answers unread when op cannot start', () => {
 
   const answer = secrets.readSecret('op://vault-test/item-a/credential');
 
-  expect(answer).resolves.toStrictEqual({ kind: 'unread', reason: 'op could not start' });
+  await expect(answer).resolves.toStrictEqual({ kind: 'unread', reason: 'op could not start' });
 });
 
 test('it answers unread and runs no op when the watcher has no service account token', async () => {

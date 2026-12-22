@@ -12,6 +12,7 @@ import {
   encodePeerMessage,
   isClientPeerSendMessage,
 } from '@standard-server/peer';
+import { createBackgroundWork } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { z } from 'zod';
@@ -230,6 +231,15 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
 
   const connections = new Set<Socket>();
 
+  // a stub that cannot serve a request is a fault of the test, so stop rejects with it
+  const failures: unknown[] = [];
+
+  const background = createBackgroundWork({
+    onError: (error) => {
+      failures.push(error);
+    },
+  });
+
   const server = createServer((socket) => {
     const peer = new ServerPeer(async (message) => {
       const encoded = await encodePeerMessage(message);
@@ -245,7 +255,7 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
 
     socket.on('close', () => {
       connections.delete(socket);
-      void peer.close();
+      background.run('close the peer', () => peer.close());
     });
 
     createInterface({ input: socket })
@@ -263,15 +273,19 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
           return;
         }
 
-        void peer.message(decoded.message, async (request) => {
-          const [pathname] = parseStandardUrl(request.url);
+        const request = decoded.message;
 
-          const input = await readRequestInput(request);
+        background.run('answer a request', () =>
+          peer.message(request, async (lazy) => {
+            const [pathname] = parseStandardUrl(lazy.url);
 
-          const reply = replyToRequest(pathname, input);
+            const input = await readRequestInput(lazy);
 
-          return buildStubResponse(socket, reply);
-        });
+            const reply = replyToRequest(pathname, input);
+
+            return buildStubResponse(socket, reply);
+          }),
+        );
       })
       .on('error', () => {
         socket.destroy();
@@ -291,13 +305,27 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
     requests,
     stored,
     stop: async () => {
+      // each socket's close handler starts work, so the owner stops after every handler has run
+      const closed = [...connections].map((socket) => once(socket, 'close'));
+
       for (const socket of connections) {
         socket.destroy();
       }
 
       server.close();
 
-      await once(server, 'close');
+      await Promise.all([once(server, 'close'), ...closed]);
+
+      const drain = await background.stop(1000);
+
+      const problems = [
+        ...failures,
+        ...drain.unfinished.map((label) => `unfinished work: ${label}`),
+      ];
+
+      if (problems.length > 0) {
+        throw new AggregateError(problems, `stub atc failed: ${problems.join('; ')}`);
+      }
     },
   };
 }
@@ -317,14 +345,14 @@ async function readRequestInput(
 // the status the stub gives every refusal; the client reads the code from the body
 const REFUSAL_STATUS = 400;
 
-// A dropped request gets no response: the stub closes the connection, and the response waits for
-// good.
+// A dropped request gets no response: the stub closes the connection first, so the peer writes
+// nothing of the empty response it gets back.
 function buildStubResponse(socket: Socket, reply: StubAtcReply): Promise<StandardResponse> {
   return match(reply)
     .with({ kind: 'drop' }, () => {
       socket.destroy();
 
-      return Promise.withResolvers<StandardResponse>().promise;
+      return Promise.resolve({ status: 200, headers: {}, body: undefined });
     })
     .with({ kind: 'answer' }, (answer) =>
       Promise.resolve({ status: 200, headers: {}, body: SERIALIZER.serialize(answer.body) }),

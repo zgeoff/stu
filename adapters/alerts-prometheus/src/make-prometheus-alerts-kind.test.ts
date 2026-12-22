@@ -161,7 +161,7 @@ test('it asks the proxy for the firing ALERTS with the token, trimming a trailin
   ]);
 });
 
-test('it throws when the answer holds no Prometheus vector', () => {
+test('it throws when the answer holds no Prometheus vector', async () => {
   const ctx = setupTest();
 
   const grafana = buildStubFetch({
@@ -176,10 +176,10 @@ test('it throws when the answer holds no Prometheus vector', () => {
     token: 'glsa_test_token',
   });
 
-  expect(faults).rejects.toThrowWithMessage(Error, 'grafana gave no Prometheus vector');
+  await expect(faults).rejects.toThrowWithMessage(Error, 'grafana gave no Prometheus vector');
 });
 
-test('it throws without the url when Grafana gives no answer', () => {
+test('it throws without the url when Grafana gives no answer', async () => {
   const ctx = setupTest();
 
   const grafana = buildStubFetch({
@@ -192,5 +192,5 @@ test('it throws without the url when Grafana gives no answer', () => {
     token: 'glsa_test_token',
   });
 
-  expect(faults).rejects.toThrowWithMessage(Error, /^grafana gave no answer \(\w+\)$/u);
+  await expect(faults).rejects.toThrowWithMessage(Error, /^grafana gave no answer \(\w+\)$/u);
 });

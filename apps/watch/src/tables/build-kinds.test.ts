@@ -125,7 +125,7 @@ test('it runs every check of the example config without a throw', async () => {
     }),
   );
 
-  expect(runs).resolves.toSatisfyAll(Array.isArray);
+  await expect(runs).resolves.toSatisfyAll(Array.isArray);
 });
 
 test('it gives the dead session kind the sessions atc lists', async () => {

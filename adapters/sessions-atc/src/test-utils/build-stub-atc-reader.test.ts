@@ -17,10 +17,10 @@ test('it answers session.get with the answer recorded for the session', async ()
   expect(answer).toStrictEqual({ kind: 'answered', body: { lastActivityAt: 5 } });
 });
 
-test('it rejects a read with no recorded answer', () => {
+test('it rejects a read with no recorded answer', async () => {
   const reader = buildStubAtcReader({ sessions: [] }, {});
 
-  expect(reader.read((procedures) => procedures.session.get({ session: 's9' }))).rejects.toThrow(
-    'no recorded answer',
-  );
+  await expect(
+    reader.read((procedures) => procedures.session.get({ session: 's9' })),
+  ).rejects.toThrow('no recorded answer');
 });

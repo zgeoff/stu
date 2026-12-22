@@ -22,6 +22,7 @@
     "@standard-server/core": "catalog:",
     "@standard-server/peer": "catalog:",
     "@stu/faults": "workspace:*",
+    "@zgeoff/std": "catalog:",
     "tiny-invariant": "catalog:"
   }
 }

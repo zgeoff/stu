@@ -145,7 +145,7 @@ test('it asks for no history of a disabled, a skip-resolved or a MatchEvent moni
   expect(axiom.requests.map((request) => request.target)).toStrictEqual(['/v2/monitors']);
 });
 
-test('it throws for a monitor type it does not know', () => {
+test('it throws for a monitor type it does not know', async () => {
   const ctx = setupTest();
 
   const axiom = buildStubFetch({
@@ -157,7 +157,7 @@ test('it throws for a monitor type it does not know', () => {
     token: 'xaat-test-token',
   });
 
-  expect(faults).rejects.toThrowWithMessage(
+  await expect(faults).rejects.toThrowWithMessage(
     Error,
     'axiom gave an answer the kind cannot read for monitors',
   );
@@ -186,7 +186,7 @@ test('it sends no recovery and names only the status and monitor when one histor
   ]);
 });
 
-test('it throws without the url when Axiom gives no answer', () => {
+test('it throws without the url when Axiom gives no answer', async () => {
   const ctx = setupTest();
   const axiom = buildStubFetch({ '/v2/monitors': [new TypeError('fetch failed')] });
 
@@ -195,7 +195,10 @@ test('it throws without the url when Axiom gives no answer', () => {
     token: 'xaat-test-token',
   });
 
-  expect(faults).rejects.toThrowWithMessage(Error, /^axiom gave no answer for monitors \(\w+\)$/u);
+  await expect(faults).rejects.toThrowWithMessage(
+    Error,
+    /^axiom gave no answer for monitors \(\w+\)$/u,
+  );
 });
 
 test('it reads ten histories that each wait until four are in flight, never more than four at once', async () => {
@@ -262,7 +265,7 @@ test('it throws naming a monitor at its 10-second limit when twenty histories ha
     tracker.isSettled = true;
   };
 
-  void trackWork();
+  const tracked = trackWork();
 
   // lets the code start its requests, and so their sleeps, before the clock moves
   await new Promise((resolve) => {
@@ -270,10 +273,11 @@ test('it throws naming a monitor at its 10-second limit when twenty histories ha
   });
 
   await runClockUntil(ctx.timers, () => tracker.isSettled, { maxMs: 60_000 });
+  await tracked;
 
   await faults.catch(() => {});
 
-  expect(faults).rejects.toThrowWithMessage(
+  await expect(faults).rejects.toThrowWithMessage(
     Error,
     'axiom gave no answer for history of mon_01 (TimeoutError)',
   );
@@ -311,7 +315,7 @@ test('it throws naming a monitor at its 25-second deadline when each history ans
     tracker.isSettled = true;
   };
 
-  void trackWork();
+  const tracked = trackWork();
 
   // lets the code start its requests, and so their sleeps, before the clock moves
   await new Promise((resolve) => {
@@ -319,10 +323,11 @@ test('it throws naming a monitor at its 25-second deadline when each history ans
   });
 
   await runClockUntil(ctx.timers, () => tracker.isSettled, { maxMs: 60_000 });
+  await tracked;
 
   await faults.catch(() => {});
 
-  expect(faults).rejects.toThrowWithMessage(
+  await expect(faults).rejects.toThrowWithMessage(
     Error,
     'axiom gave no answer for history of mon_09 (TimeoutError)',
   );
@@ -413,13 +418,14 @@ test('it throws that Axiom gave no answer when the monitor list body stalls past
     tracker.isSettled = true;
   };
 
-  void trackWork();
+  const tracked = trackWork();
 
   await runClockUntil(ctx.timers, () => tracker.isSettled, { maxMs: 60_000 });
+  await tracked;
 
   await faults.catch(() => {});
 
-  expect(faults).rejects.toThrowWithMessage(
+  await expect(faults).rejects.toThrowWithMessage(
     Error,
     'axiom gave no answer for monitors (TimeoutError)',
   );
@@ -445,4 +451,20 @@ test('it leaves no sleep running and no signal aborted once the monitors answer'
 
   expect(signals.map((signal) => signal?.aborted)).toStrictEqual([false, false]);
   expect(ctx.timers.countPending()).toBe(0);
+});
+
+test('it throws that Axiom gave no answer when the clock cannot time the request', async () => {
+  const axiom = buildStubFetch({ '/v2/monitors': ['hang'] });
+
+  const kind = makeAxiomAlertsKind({
+    fetch: axiom.fetch,
+    clock: { now: () => 0, sleep: () => Promise.reject(new RangeError('no timer left')) },
+  });
+
+  const faults = kind({ apiURL: 'https://api.example.invalid', token: 'xaat-test-token' });
+
+  await expect(faults).rejects.toThrowWithMessage(
+    Error,
+    'axiom gave no answer for monitors (RangeError)',
+  );
 });

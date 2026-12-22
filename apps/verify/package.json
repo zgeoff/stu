@@ -14,6 +14,7 @@
     "@stu/state-file": "workspace:*",
     "@wringer/core": "catalog:",
     "@wringer/gunshi": "catalog:",
+    "@zgeoff/std": "catalog:",
     "ts-pattern": "catalog:",
     "zod": "catalog:"
   }

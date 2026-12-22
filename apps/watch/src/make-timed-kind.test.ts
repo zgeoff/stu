@@ -14,13 +14,15 @@ test('it throws once the kind runs past the timeout', async () => {
     tracker.isSettled = true;
   };
 
-  void trackWork();
+  const tracked = trackWork();
 
   await runClockUntil(clock, () => tracker.isSettled, { maxMs: 60_000 });
+  await tracked;
 
   await faults.catch(() => {});
 
-  expect(faults).rejects.toThrow('timed out after 20 ms');
+  await expect(faults).rejects.toThrow('timed out after 20 ms');
+
   expect(clock.now()).toBe(20);
 });
 
