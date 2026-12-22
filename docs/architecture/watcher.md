@@ -14,9 +14,9 @@ systemd service sends reaches stu through atc as a message from a local program 
 A check is one entry in the config: an id, a kind, and the kind's params, such as a host and a port
 for `tcp`. Each kind maps its params to the faults it sees now. Each fault has a key that stays the
 same from run to run, such as a path or a session id, and one line of text for stu. A kind that
-cannot look, such as a `df` that fails, throws. Each kind throws on a param that its schema doesn't
-list, so a misspelled param opens the check's cannot-run fault with the param's name, instead of
-leaving a limit unchecked.
+cannot look, such as a `df` that fails, throws. Each kind also throws on a param that its schema
+doesn't list, so stu hears of a misspelled param: the check's cannot-run fault names it. Find a
+kind's schema near the top of its `make-*-kind.ts` file in `adapters/`.
 
 The engine prefixes each fault key with its check id, so two checks never share a key. A check id
 holds no `:`, so the bare id is free for the check's own cannot-run fault: a check that throws or

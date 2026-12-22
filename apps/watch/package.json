@@ -20,7 +20,8 @@
     "@stu/sessions-atc": "workspace:*",
     "@stu/state-file": "workspace:*",
     "@zgeoff/std": "catalog:",
-    "ts-pattern": "catalog:"
+    "ts-pattern": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@zgeoff/testing": "catalog:"

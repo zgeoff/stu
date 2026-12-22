@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { makeStubKind } from '@stu/faults/test-utils/make-stub-kind';
 import { buildStubSecrets } from '@stu/model/test-utils/build-stub-secrets';
+import { z } from 'zod';
 import { buildSecretKinds } from './build-secret-kinds.ts';
 
 test('it gives the kind every op:// reference read, in a nested object and inside an array', async () => {
@@ -179,4 +180,83 @@ test('it masks a read value that a kind throws as a bare string', () => {
   const run = kinds['alerts-prometheus']?.({ token: 'op://vault-test/item-a/token' });
 
   expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
+});
+
+test('it masks a read value in an unknown param a kind refuses, and keeps the zod issue', () => {
+  const stub = buildStubSecrets({ 'op://vault-test/item-a/host': 'web' });
+
+  const kinds = buildSecretKinds(
+    {
+      tcp: async (params) => {
+        await Promise.resolve();
+
+        z.strictObject({ host: z.string(), port: z.number() }).parse(params);
+
+        return [];
+      },
+    },
+    stub.secrets,
+  );
+
+  const run = kinds['tcp']?.({ host: 'op://vault-test/item-a/host', port: 2222, webTimeout: 1000 });
+
+  expect(run).rejects.toMatchObject({
+    issues: [
+      {
+        code: 'unrecognized_keys',
+        keys: ['[secret at host]Timeout'],
+        path: [],
+        message: 'Unrecognized key: "[secret at host]Timeout"',
+      },
+    ],
+  });
+});
+
+test('it masks a read value that a kind throws before it returns a promise', () => {
+  const stub = buildStubSecrets({ 'op://vault-test/item-a/token': 'test-secret-token' });
+
+  const kinds = buildSecretKinds(
+    {
+      'alerts-axiom': (params) => {
+        throw new Error(`bad token ${String(params['token'])}`);
+      },
+    },
+    stub.secrets,
+  );
+
+  const run = kinds['alerts-axiom']?.({ token: 'op://vault-test/item-a/token' });
+
+  expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
+});
+
+test('it masks a read value with a quote in an unknown param a kind refuses', () => {
+  const stub = buildStubSecrets({ 'op://vault-test/item-a/host': 'we"b' });
+
+  const kinds = buildSecretKinds(
+    {
+      tcp: async (params) => {
+        await Promise.resolve();
+
+        z.strictObject({ host: z.string() }).parse(params);
+
+        return [];
+      },
+    },
+    stub.secrets,
+  );
+
+  const run = kinds['tcp']?.({ host: 'op://vault-test/item-a/host', 'we"bTimeout': 1000 });
+
+  expect(run).rejects.toMatchObject({
+    issues: [{ message: 'Unrecognized key: "[secret at host]Timeout"' }],
+  });
+});
+
+test('it writes a param path that holds $$ into the mask as it is', () => {
+  const stub = buildStubSecrets({ 'op://vault-test/item-a/token': 'test-secret-token' });
+  const axiom = makeStubKind([new Error('bad token test-secret-token')]);
+  const kinds = buildSecretKinds({ 'alerts-axiom': axiom }, stub.secrets);
+  const run = kinds['alerts-axiom']?.({ $$: 'op://vault-test/item-a/token' });
+
+  expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at $$]');
 });

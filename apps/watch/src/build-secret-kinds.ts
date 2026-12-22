@@ -1,5 +1,6 @@
 import type { Kind, KindTable, SecretAnswer, SecretsPort } from '@stu/model';
 import { match } from 'ts-pattern';
+import { z } from 'zod';
 
 // The kinds share one cache of answers, so a reference that several checks use costs one 1Password
 // read a run.
@@ -37,9 +38,11 @@ function makeSecretKind(
     const masks = buildSecretMasks(answers, values);
 
     // A kind can quote any param, such as a slot id, so the value never reaches stu through it.
-    const faults = await kind(buildResolvedParams(params, values)).catch((error: unknown) => {
-      throw toMaskedError(error, masks);
-    });
+    const faults = await Promise.try(kind, buildResolvedParams(params, values)).catch(
+      (error: unknown) => {
+        throw toMaskedError(error, masks);
+      },
+    );
 
     return faults.map((fault) => ({
       key: toMaskedText(fault.key, masks),
@@ -144,6 +147,12 @@ function toMaskedError(error: unknown, masks: readonly SecretMask[]): unknown {
     return new Error(toMaskedText(String(error), masks));
   }
 
+  // the engine names a param from a zod error's issues, and a plain Error keeps only their JSON,
+  // whose escaping can hide a value from the check below
+  if (error instanceof z.ZodError) {
+    return new z.ZodError(error.issues.map((issue) => toMaskedIssue(issue, masks)));
+  }
+
   if (!masks.some((mask) => error.message.includes(mask.value))) {
     return error;
   }
@@ -152,5 +161,18 @@ function toMaskedError(error: unknown, masks: readonly SecretMask[]): unknown {
 }
 
 function toMaskedText(text: string, masks: readonly SecretMask[]): string {
-  return masks.reduce((masked, mask) => masked.replaceAll(mask.value, mask.label), text);
+  return masks.reduce((masked, mask) => masked.replaceAll(mask.value, () => mask.label), text);
+}
+
+// A param's name can hold a read value, so the issue's path, message and unknown keys are masked.
+function toMaskedIssue(issue: z.core.$ZodIssue, masks: readonly SecretMask[]): z.core.$ZodIssue {
+  const message = toMaskedText(issue.message, masks);
+
+  const path = issue.path.map((segment) =>
+    typeof segment === 'string' ? toMaskedText(segment, masks) : segment,
+  );
+
+  return issue.code === 'unrecognized_keys'
+    ? { ...issue, message, path, keys: issue.keys.map((key) => toMaskedText(key, masks)) }
+    : { ...issue, message, path };
 }

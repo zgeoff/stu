@@ -41,3 +41,18 @@ test('it sees one fault keyed by the session id for a session atc wants running 
     },
   ]);
 });
+
+test('it throws an unrecognized_keys issue that names an unknown param', () => {
+  const reader = buildStubAtcReader({ sessions: [] }, {});
+  const kind = makeDeadSessionKind(createSessionsAtc(reader));
+
+  expect(kind({ stuckMin: 30 })).rejects.toMatchObject({
+    issues: [
+      {
+        code: 'unrecognized_keys',
+        keys: ['stuckMin'],
+        message: 'Unrecognized key: "stuckMin"',
+      },
+    ],
+  });
+});

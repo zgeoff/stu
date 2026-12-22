@@ -46,6 +46,12 @@ test('it throws an unrecognized_keys issue that names an unknown param', async (
   expect(
     ctx.kind({ paths: [ctx.folder], maxUsedPct: 90, maxUsedPercent: 80 }),
   ).rejects.toMatchObject({
-    issues: [{ code: 'unrecognized_keys', keys: ['maxUsedPercent'] }],
+    issues: [
+      {
+        code: 'unrecognized_keys',
+        keys: ['maxUsedPercent'],
+        message: 'Unrecognized key: "maxUsedPercent"',
+      },
+    ],
   });
 });
