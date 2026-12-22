@@ -119,7 +119,7 @@ test('it sends the request of every slot before any of them answers', async () =
   await expect(faults).rejects.toThrow('with no usage headers');
 });
 
-test('it throws naming the slot when a 429 has no use headers', () => {
+test('it throws naming the slot when a 429 has no use headers', async () => {
   const ctx = setupTest();
 
   const anthropic = buildStubFetch({
@@ -133,13 +133,13 @@ test('it throws naming the slot when a 429 has no use headers', () => {
     slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
   });
 
-  expect(faults).rejects.toThrowWithMessage(
+  await expect(faults).rejects.toThrowWithMessage(
     Error,
     'slot slot-a: the messages API answered 429 with no usage headers',
   );
 });
 
-test('it throws naming the slot and status when the answer has no use headers', () => {
+test('it throws naming the slot and status when the answer has no use headers', async () => {
   const ctx = setupTest();
 
   const anthropic = buildStubFetch({
@@ -153,13 +153,13 @@ test('it throws naming the slot and status when the answer has no use headers', 
     slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
   });
 
-  expect(faults).rejects.toThrowWithMessage(
+  await expect(faults).rejects.toThrowWithMessage(
     Error,
     'slot slot-a: the messages API answered 401 with no usage headers',
   );
 });
 
-test('it throws naming only the slot and the error name when the messages API gives no answer', () => {
+test('it throws naming only the slot and the error name when the messages API gives no answer', async () => {
   const ctx = setupTest();
   const anthropic = buildStubFetch({ '/v1/messages': [new TypeError('fetch failed')] });
   const kind = ctx.makeKind(anthropic.fetch);
@@ -169,7 +169,7 @@ test('it throws naming only the slot and the error name when the messages API gi
     slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
   });
 
-  expect(faults).rejects.toThrowWithMessage(
+  await expect(faults).rejects.toThrowWithMessage(
     Error,
     'slot slot-a: the messages API gave no answer (TypeError)',
   );
@@ -229,7 +229,7 @@ test('it asks for each slot once over 30 one-minute runs of a check at everyMin 
   expect(anthropic.requests).toHaveLength(2);
 });
 
-test('it throws naming the key for an opServiceAccountToken param', () => {
+test('it throws naming the key for an opServiceAccountToken param', async () => {
   const ctx = setupTest();
   const kind = ctx.makeKind(buildStubFetch({}).fetch);
 
@@ -239,5 +239,5 @@ test('it throws naming the key for an opServiceAccountToken param', () => {
     slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
   });
 
-  expect(faults).rejects.toThrow('opServiceAccountToken');
+  await expect(faults).rejects.toThrow('opServiceAccountToken');
 });

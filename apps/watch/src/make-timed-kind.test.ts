@@ -21,7 +21,8 @@ test('it throws once the kind runs past the timeout', async () => {
 
   await faults.catch(() => {});
 
-  expect(faults).rejects.toThrow('timed out after 20 ms');
+  await expect(faults).rejects.toThrow('timed out after 20 ms');
+
   expect(clock.now()).toBe(20);
 });
 

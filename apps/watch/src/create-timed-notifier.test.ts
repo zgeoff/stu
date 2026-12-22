@@ -109,7 +109,7 @@ test('it answers failed for a send still running when the sends end', async () =
 
   await outcome.catch(() => {});
 
-  expect(outcome).resolves.toStrictEqual({
+  await expect(outcome).resolves.toStrictEqual({
     kind: 'failed',
     reason: 'atc send ran past the end of the run',
   });

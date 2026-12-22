@@ -432,7 +432,7 @@ test('it rejects a config whose notify kind names no notifier', async () => {
     }),
   });
 
-  expect(run).rejects.toThrowWithMessage(Error, 'no notifier kind named pager');
+  await expect(run).rejects.toThrowWithMessage(Error, 'no notifier kind named pager');
 });
 
 test('it reads no reference of a check that is not due', async () => {
