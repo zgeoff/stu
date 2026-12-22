@@ -477,3 +477,32 @@ test('it answers bad_args for a session it does not hold', async () => {
 
   expect(answer).toStrictEqual({ kind: 'refused', code: 'bad_args', data: {} });
 });
+
+test('it rejects its stop with the failure of a request it could not answer', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'stu-test-'));
+
+  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+
+  const atc = await startStubAtc(folder, {
+    major: 10,
+    unknownLost: [],
+    unknownStored: [],
+    dropFirstReply: [],
+    refusedKeys: {},
+    messageReadRefusal: null,
+    sendAnswer: null,
+    get sessions(): never {
+      throw new Error('the sessions rule is broken');
+    },
+  });
+
+  const client = createAtcClient({
+    socketPath: atc.socketPath,
+    client: 'stu-watch/0.1.0',
+    timeoutMs: 1000,
+  });
+
+  await client.read((procedures) => procedures.session.list({}));
+
+  await expect(atc.stop()).rejects.toThrow('the sessions rule is broken');
+});

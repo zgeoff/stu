@@ -95,13 +95,13 @@ test('it gives one fault for the slot whose 429 carries a full 7-day use', async
   ]);
 });
 
-test('it sends the request of every slot before any of them answers', () => {
+test('it sends the request of every slot before any of them answers', async () => {
   const ctx = setupTest();
   const pending = Promise.withResolvers<Response>();
   const slowFetch = mock<FetchHTTP>(() => pending.promise);
   const kind = ctx.makeKind(slowFetch);
 
-  void kind({
+  const faults = kind({
     sevenPct: 85,
     slots: [
       { id: 'slot-a', token: 'test-slot-token-a' },
@@ -112,6 +112,11 @@ test('it sends the request of every slot before any of them answers', () => {
   expect(
     slowFetch.mock.calls.map(([, init]) => new Headers(init.headers).get('authorization')),
   ).toStrictEqual(['Bearer test-slot-token-a', 'Bearer test-slot-token-b']);
+
+  // answered after the assertion, so the call ends inside this test
+  pending.resolve(new Response(null, { status: 429 }));
+
+  await expect(faults).rejects.toThrow('with no usage headers');
 });
 
 test('it throws naming the slot when a 429 has no use headers', () => {

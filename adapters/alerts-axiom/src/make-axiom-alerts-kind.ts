@@ -1,4 +1,5 @@
 import type { Fault, FetchHTTP, Kind } from '@stu/model';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 import { canMonitorResolve } from './can-monitor-resolve.ts';
@@ -84,7 +85,10 @@ function createTimeoutSignal(
 ): AbortSignal {
   const timeout = new AbortController();
 
-  void abortAfterSleep(timeout, clock, timeoutMs, stop);
+  ignoreRejection(
+    abortAfterSleep(timeout, clock, timeoutMs, stop),
+    'a failed sleep aborts the signal with its error, so the request that waits on it fails',
+  );
 
   return timeout.signal;
 }
@@ -95,13 +99,19 @@ async function abortAfterSleep(
   timeoutMs: number,
   stop: AbortSignal,
 ): Promise<void> {
-  await clock.sleep(timeoutMs, stop);
+  const slept = await toSettledResult(clock.sleep(timeoutMs, stop));
 
   if (stop.aborted) {
     return;
   }
 
-  timeout.abort(new DOMException(`no answer in ${timeoutMs} ms`, 'TimeoutError'));
+  // a clock that fails leaves no time limit, so the request ends now with the clock's error
+  const reason =
+    slept.status === 'rejected'
+      ? slept.reason
+      : new DOMException(`no answer in ${timeoutMs} ms`, 'TimeoutError');
+
+  timeout.abort(reason);
 }
 
 interface AxiomRequest<Answer> {

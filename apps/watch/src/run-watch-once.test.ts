@@ -227,9 +227,10 @@ test('it cuts a resend that hangs past the end of the run, and saves the fault t
       tracker.isSettled = true;
     };
 
-    void trackWork();
+    const tracked = trackWork();
 
     await runClockUntil(clock, () => tracker.isSettled, { maxMs: 3_600_000 });
+    await tracked;
 
     await run.catch(() => {});
 
@@ -558,9 +559,10 @@ test('it reads four slow references at once, inside the 30-second check timeout'
     tracker.isSettled = true;
   };
 
-  void trackWork();
+  const tracked = trackWork();
 
   await runClockUntil(clock, () => tracker.isSettled, { maxMs: 60_000 });
+  await tracked;
   await run;
 
   expect({ elapsedMs: clock.now() - startMs, calls: quota.mock.calls }).toStrictEqual({

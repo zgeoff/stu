@@ -102,9 +102,10 @@ test('it answers failed for a send still running when the sends end', async () =
     tracker.isSettled = true;
   };
 
-  void trackWork();
+  const tracked = trackWork();
 
   await runClockUntil(clock, () => tracker.isSettled, { maxMs: 60_000 });
+  await tracked;
 
   await outcome.catch(() => {});
 

@@ -9,6 +9,7 @@ import type { Subprocess } from 'bun';
 import { openRunAtc } from '../run/open-run-atc.ts';
 import { parseAtcBody } from '../run/parse-atc-body.ts';
 import type { RunEndpoints } from '../run/run-endpoints-schema.ts';
+import { registerStopSignals } from './register-stop-signals.ts';
 import { removeRun } from './remove-run.ts';
 
 export async function runLocalDaemon(
@@ -43,14 +44,7 @@ export async function runLocalDaemon(
     return removal;
   };
 
-  const stopAndExit = async () => {
-    await stop();
-
-    process.exit(0);
-  };
-
-  process.once('SIGTERM', () => void stopAndExit());
-  process.once('SIGINT', () => void stopAndExit());
+  registerStopSignals(process, stop);
 
   let run: RunEndpoints;
 
