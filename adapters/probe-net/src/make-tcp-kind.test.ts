@@ -34,3 +34,17 @@ test('it throws on params without a port', () => {
 
   expect(ctx.kind({ host: '127.0.0.1' })).rejects.toThrow();
 });
+
+test('it throws an unrecognized_keys issue that names an unknown param', () => {
+  const ctx = setupTest();
+
+  expect(ctx.kind({ host: '127.0.0.1', port: 2222, timeoutMS: 1000 })).rejects.toMatchObject({
+    issues: [
+      {
+        code: 'unrecognized_keys',
+        keys: ['timeoutMS'],
+        message: 'Unrecognized key: "timeoutMS"',
+      },
+    ],
+  });
+});

@@ -64,3 +64,18 @@ test('it throws on params without stuckMin', () => {
 
   expect(kind({})).rejects.toThrow();
 });
+
+test('it throws an unrecognized_keys issue that names an unknown param', () => {
+  const reader = buildStubAtcReader({ sessions: [] }, {});
+  const kind = makeStuckSessionKind(createSessionsAtc(reader), createFakeClock({ startMs: 0 }));
+
+  expect(kind({ stuckMin: 30, idleMin: 60 })).rejects.toMatchObject({
+    issues: [
+      {
+        code: 'unrecognized_keys',
+        keys: ['idleMin'],
+        message: 'Unrecognized key: "idleMin"',
+      },
+    ],
+  });
+});

@@ -3,7 +3,7 @@ import invariant from 'tiny-invariant';
 import { z } from 'zod';
 import { parseDiskUsage } from './parse-disk-usage.ts';
 
-const DISK_PARAMS = z.object({
+const DISK_PARAMS = z.strictObject({
   paths: z.array(z.string().min(1)).min(1),
 
   // a fault above this share of a filesystem in use

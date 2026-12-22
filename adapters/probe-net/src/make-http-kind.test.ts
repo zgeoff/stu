@@ -50,3 +50,17 @@ test('it sees one fault with the reason when the url gives no answer', async () 
     { key: url, line: expect.stringMatching(new RegExp(`^GET ${url} got no answer: .+`, 'u')) },
   ]);
 });
+
+test('it throws an unrecognized_keys issue that names an unknown param', () => {
+  const ctx = setupTest();
+
+  expect(ctx.kind({ url: 'http://127.0.0.1:9/health', stauts: 204 })).rejects.toMatchObject({
+    issues: [
+      {
+        code: 'unrecognized_keys',
+        keys: ['stauts'],
+        message: 'Unrecognized key: "stauts"',
+      },
+    ],
+  });
+});

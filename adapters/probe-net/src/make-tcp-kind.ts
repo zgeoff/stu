@@ -1,7 +1,7 @@
 import type { Kind, NetPort } from '@stu/model';
 import { z } from 'zod';
 
-const TCP_PARAMS = z.object({
+const TCP_PARAMS = z.strictObject({
   host: z.string().min(1),
   port: z.number().int().min(1).max(65_535),
 });

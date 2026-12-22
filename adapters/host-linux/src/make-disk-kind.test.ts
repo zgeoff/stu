@@ -39,3 +39,19 @@ test('it throws for a path that does not exist', async () => {
 
   expect(ctx.kind({ paths: [join(ctx.folder, 'missing')], maxUsedPct: 90 })).rejects.toThrow();
 });
+
+test('it throws an unrecognized_keys issue that names an unknown param', async () => {
+  const ctx = await setupTest();
+
+  expect(
+    ctx.kind({ paths: [ctx.folder], maxUsedPct: 90, maxUsedPercent: 80 }),
+  ).rejects.toMatchObject({
+    issues: [
+      {
+        code: 'unrecognized_keys',
+        keys: ['maxUsedPercent'],
+        message: 'Unrecognized key: "maxUsedPercent"',
+      },
+    ],
+  });
+});
