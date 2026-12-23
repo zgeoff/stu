@@ -180,7 +180,7 @@ test('it exits 1 and prints the cause for a config that stops loading, once stu 
   const result = await ctx.runMain([configPath]);
 
   const line =
-    'the watcher cannot read its config, so no check runs until it is fixed: it is not valid JSON';
+    'the watcher cannot load its config, so no check runs until it is fixed: it is not valid JSON';
 
   expect(result).toStrictEqual({
     exitCode: 1,
@@ -189,7 +189,7 @@ test('it exits 1 and prints the cause for a config that stops loading, once stu 
   });
 
   expect(atc.stored.map((message) => message.text)).toStrictEqual([
-    `FAULT stu-watch.self:config: ${line}`,
+    `FAULT stu-watch.config:unreadable: ${line}`,
   ]);
 });
 

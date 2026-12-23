@@ -1,14 +1,18 @@
 import { createHash } from 'node:crypto';
 import { runWatch } from '@stu/faults';
 import type { WatchResult } from '@stu/faults';
-import type { Fault, KindTable, Notifier, Reported, SecretsPort } from '@stu/model';
+import type { KindTable, Notifier, Reported, SecretsPort } from '@stu/model';
 import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
+import { z } from 'zod';
 import { buildSecretKinds } from './build-secret-kinds.ts';
 import { readUsableConfig } from './config/read-usable-config.ts';
 import type { ConfigSource } from './config/read-usable-config.ts';
 import { createTimedNotifier } from './create-timed-notifier.ts';
 import { makeTimedKind } from './make-timed-kind.ts';
+import { buildOwnChecks } from './own-files/build-own-checks.ts';
+import { formatErrorCode } from './own-files/format-error-code.ts';
+import type { OwnCheck } from './own-files/types.ts';
 
 export interface WatchOnce extends ConfigSource {
   readonly kinds: KindTable;
@@ -17,7 +21,7 @@ export interface WatchOnce extends ConfigSource {
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly readReported: (statePath: string) => Promise<Reported>;
   readonly writeReported: (statePath: string, next: Reported) => Promise<void>;
-  readonly moveReportedAside: (statePath: string) => Promise<string>;
+  readonly writeDamagedCopy: (statePath: string) => Promise<string>;
 }
 
 export interface WatchOnceResult extends WatchResult {
@@ -35,27 +39,29 @@ const CHECK_TIMEOUT_MS = 30_000;
 const SEND_WINDOW_MS = 35_000;
 const SENDS_END_MS = 45_000;
 
-// The check that holds the faults of the watcher's own files. A check id in the config holds no '.',
-// so none can take this one.
-const OWN_CHECK = 'stu-watch.self';
-
 export async function runWatchOnce(watch: WatchOnce): Promise<WatchOnceResult> {
   const config = await readUsableConfig(watch);
-  const reported = await readUsableReported(watch, config.statePath);
 
-  const ownFaults = [...config.faults, ...reported.faults];
+  const sendsEndMs = watch.at.epochMilliseconds + SENDS_END_MS;
+
+  // This notifier's window lasts as long as any send may run, so the ordinary sends can't use up the
+  // time to say that nothing can be saved.
+  const alarm = createTimedNotifier(config.notifier, {
+    sendUntilMs: sendsEndMs,
+    sendsEndMs,
+    clock: watch.clock,
+  });
+
+  const reported = await readUsableReported(watch, config.statePath, alarm);
+
+  const ownChecks = [...config.ownChecks, reported.ownCheck];
+  const own = buildOwnChecks(ownChecks);
 
   // The timeout wraps the secret reads, so a hung op read opens the check's cannot-run fault too.
   const kinds = buildSecretKinds(watch.kinds, watch.secrets);
 
-  const notifier = createTimedNotifier(config.notifier, {
-    sendUntilMs: watch.at.epochMilliseconds + SEND_WINDOW_MS,
-    sendsEndMs: watch.at.epochMilliseconds + SENDS_END_MS,
-    clock: watch.clock,
-  });
-
-  const run = runWatch({
-    checks: [...(config.checks ?? []), { id: OWN_CHECK, kind: OWN_CHECK }],
+  const result = await runWatch({
+    checks: [...(config.checks ?? []), ...own.checks],
     isEveryCheckListed: config.checks !== null,
     kinds: {
       ...Object.fromEntries(
@@ -64,92 +70,106 @@ export async function runWatchOnce(watch: WatchOnce): Promise<WatchOnceResult> {
           makeTimedKind(kind, CHECK_TIMEOUT_MS, watch.clock),
         ]),
       ),
-      [OWN_CHECK]: () => Promise.resolve(ownFaults),
+      ...own.kinds,
     },
     state: reported.state,
     at: watch.at,
-    notifier,
-    writeReported: async (next) => {
-      const write = await toSettledResult(watch.writeReported(config.statePath, next));
-
-      if (write.status === 'rejected') {
-        throw new ReportedWriteError(write.reason);
-      }
-    },
+    notifier: createTimedNotifier(config.notifier, {
+      sendUntilMs: watch.at.epochMilliseconds + SEND_WINDOW_MS,
+      sendsEndMs,
+      clock: watch.clock,
+    }),
+    writeReported: makeReportedWriter(watch, config.statePath, reported.state, alarm),
   });
 
-  const settled = await toSettledResult(run);
-
-  if (settled.status === 'rejected') {
-    if (settled.reason instanceof ReportedWriteError) {
-      await writeUnsavedMessage(notifier, reported.state, settled.reason);
-    }
-
-    throw settled.reason;
-  }
-
-  return { ...settled.value, problems: ownFaults.map((fault) => fault.line) };
+  return {
+    ...result,
+    problems: ownChecks.flatMap((check) => (check.fault === null ? [] : [check.fault.line])),
+  };
 }
 
 interface UsableReported {
   readonly state: Reported;
-  readonly faults: readonly Fault[];
+  readonly ownCheck: OwnCheck;
 }
 
-async function readUsableReported(watch: WatchOnce, statePath: string): Promise<UsableReported> {
+async function readUsableReported(
+  watch: WatchOnce,
+  statePath: string,
+  alarm: Notifier,
+): Promise<UsableReported> {
   const read = await toSettledResult(watch.readReported(statePath));
 
   if (read.status === 'fulfilled') {
-    return { state: read.value, faults: [] };
+    return { state: read.value, ownCheck: { id: 'stu-watch.reported-file', fault: null } };
   }
 
-  // when the file can't move, the run's first save replaces it, or fails and tells stu
-  const aside = await toSettledResult(watch.moveReportedAside(statePath));
+  // The file may be whole, such as one the watcher has no right to read, so no save may replace it.
+  if (!(read.reason instanceof SyntaxError || read.reason instanceof z.ZodError)) {
+    await writeAlarm(
+      alarm,
+      `the watcher cannot read its reported file (${formatErrorCode(read.reason)}), so no check runs until it can`,
+      'unread',
+    );
 
-  const kept = aside.status === 'fulfilled' ? `, and kept the old one at ${aside.value}` : '';
+    throw read.reason;
+  }
+
+  const copy = await toSettledResult(watch.writeDamagedCopy(statePath));
+
+  const kept = copy.status === 'fulfilled' ? `, and kept a copy at ${copy.value}` : '';
 
   return {
     state: { faults: {}, lastRun: {} },
-    faults: [
-      {
-        key: 'reported-file',
-        line: `the watcher could not read what it had told stu, so it started a new file${kept}. It sends every fault that is still open again, and no recovery for one that ended before this run`,
+    ownCheck: {
+      id: 'stu-watch.reported-file',
+      fault: {
+        key: 'damaged',
+        line: `the file of what the watcher had told stu was damaged, so the watcher started a new one${kept}. It sends every fault that is still open again, and no recovery for one that ended before this run`,
       },
-    ],
+    },
   };
 }
 
-class ReportedWriteError extends Error {
-  // the system's code, such as ENOSPC: the message names a temp file that changes on every run
-  readonly code: string;
-
-  constructor(cause: unknown) {
-    super('the reported file cannot be saved', { cause });
-
-    this.name = 'ReportedWriteError';
-    this.code = cause instanceof Error && 'code' in cause ? String(cause.code) : 'the write failed';
-  }
-}
-
-// The one message sent with no saved key, because nothing can be saved. Its key comes from the state
-// on file, which stays the same while saves fail, so atc runs the message once and not every minute.
-async function writeUnsavedMessage(
-  notifier: Notifier,
-  state: Reported,
-  error: ReportedWriteError,
-): Promise<void> {
-  const text = `FAULT ${OWN_CHECK}:save: the watcher cannot save its reported file (${error.code}), so it reports nothing new until it can. No recovery message follows this one`;
-
-  const hash = createHash('sha256')
-    .update(`${text}\n${JSON.stringify(state)}`)
-    .digest('hex');
-
+// A message with no saved send key, because the file that holds the keys is the one that failed. Its
+// key comes from the text and the basis, which stay the same while the failure lasts, so atc runs the
+// message once and not every minute.
+async function writeAlarm(alarm: Notifier, problem: string, basis: string): Promise<void> {
+  const text = `FAULT stu-watch.reported-file: ${problem}. No recovery message follows this one`;
+  const hash = createHash('sha256').update(`${text}\n${basis}`).digest('hex');
   const idempotencyKey = `stu-watch:${hash.slice(0, 32)}`;
 
-  const sent = await notifier.send({ text, idempotencyKey });
+  const sent = await alarm.send({ text, idempotencyKey });
 
   // atc never runs the first key now, on this run or a later one, so each run moves on to the second
   if (sent.kind === 'rekey') {
-    await notifier.send({ text, idempotencyKey: `${idempotencyKey}:2` });
+    await alarm.send({ text, idempotencyKey: `${idempotencyKey}:2` });
   }
+}
+
+// A run can save, then fail to save again. The alarm's key comes from the last state saved, which the
+// next run reads, so both runs send the alarm under one key.
+function makeReportedWriter(
+  watch: WatchOnce,
+  statePath: string,
+  state: Reported,
+  alarm: Notifier,
+): (next: Reported) => Promise<void> {
+  const file = { saved: state };
+
+  return async (next) => {
+    const write = await toSettledResult(watch.writeReported(statePath, next));
+
+    if (write.status === 'rejected') {
+      await writeAlarm(
+        alarm,
+        `the watcher cannot save its reported file (${formatErrorCode(write.reason)}), so it reports nothing new until it can`,
+        JSON.stringify(file.saved),
+      );
+
+      throw write.reason;
+    }
+
+    file.saved = next;
+  };
 }

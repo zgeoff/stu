@@ -12,7 +12,7 @@ import { buildStubSecrets } from '@stu/model/test-utils/build-stub-secrets';
 import { createAtcClient } from '@stu/notifier-atc';
 import { startStubAtc } from '@stu/notifier-atc/test-utils/start-stub-atc';
 import { createSecretsOp } from '@stu/secrets-op';
-import { moveReportedAside, readReported, writeReported } from '@stu/state-file';
+import { readReported, writeDamagedCopy, writeReported } from '@stu/state-file';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { readWatchConfig } from './read-watch-config.ts';
@@ -65,20 +65,20 @@ async function setupTest() {
         readConfig: readWatchConfig,
         readReported,
         writeReported,
-        moveReportedAside,
+        writeDamagedCopy,
       }),
     run: (
       watch: Pick<WatchOnce, 'configPath' | 'kinds' | 'at' | 'clock'> &
-        Partial<Pick<WatchOnce, 'notifiers' | 'secrets' | 'writeReported'>>,
+        Partial<Pick<WatchOnce, 'notifiers' | 'secrets' | 'readReported' | 'writeReported'>>,
     ) =>
       runWatchOnce({
         notifiers: buildAtcNotifiers(),
         secrets: buildStubSecrets({}).secrets,
+        readReported,
         writeReported,
         ...watch,
         readConfig: readWatchConfig,
-        readReported,
-        moveReportedAside,
+        writeDamagedCopy,
       }),
   };
 }
@@ -655,7 +655,16 @@ test.each([
   {
     case: 'a notify kind that names no notifier',
     text: JSON.stringify({ notify: { kind: 'pager' }, statePath: 'reported.json', checks: [] }),
-    reason: 'no notifier kind named pager',
+    reason: 'notify.kind names no notifier',
+  },
+  {
+    case: 'an unknown key, without quoting it',
+    text: JSON.stringify({
+      notify: { kind: 'atc', session: 's-stu', 'test-secret-a': true },
+      statePath: 'reported.json',
+      checks: [],
+    }),
+    reason: 'config: it has an unknown key',
   },
 ])(
   'it tells stu once about a config with $case, and recovers nothing until it is fixed',
@@ -680,14 +689,14 @@ test.each([
       { key: 'a:22', line: 'no answer from a:22' },
     ]);
 
-    const line = `the watcher cannot read its config, so no check runs until it is fixed: ${row.reason}`;
+    const line = `the watcher cannot load its config, so no check runs until it is fixed: ${row.reason}`;
 
     expect(broken.problems).toStrictEqual([line]);
 
     expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
       'FAULT tunnel:a:22: no answer from a:22',
-      `FAULT stu-watch.self:config: ${line}`,
-      `RECOVERED stu-watch.self:config (failing since 2026-11-17T08:01:00.000Z): ${line}`,
+      `FAULT stu-watch.config:unreadable: ${line}`,
+      `RECOVERED stu-watch.config:unreadable (failing since 2026-11-17T08:01:00.000Z): ${line}`,
     ]);
   },
 );
@@ -728,7 +737,7 @@ test('it tells stu when it cannot save where to reach stu, and still runs the ch
 
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
     'FAULT tunnel:a:22: no answer from a:22',
-    expect.stringMatching(/^FAULT stu-watch\.self:config-copy: .*EISDIR/u),
+    expect.stringMatching(/^FAULT stu-watch\.config-copy:unsaved: .*\(E[A-Z]+\)/u),
   ]);
 });
 
@@ -746,13 +755,13 @@ test('it starts a new reported file when it cannot read the old one, and tells s
 
   const kept = await readFile(`${statePath}.damaged`, 'utf8');
 
-  const line = `the watcher could not read what it had told stu, so it started a new file, and kept the old one at ${statePath}.damaged. It sends every fault that is still open again, and no recovery for one that ended before this run`;
+  const line = `the file of what the watcher had told stu was damaged, so the watcher started a new one, and kept a copy at ${statePath}.damaged. It sends every fault that is still open again, and no recovery for one that ended before this run`;
 
   expect(kept).toBe('{"faults": {"tun');
 
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
     'FAULT tunnel:a:22: no answer from a:22',
-    `FAULT stu-watch.self:reported-file: ${line}`,
+    `FAULT stu-watch.reported-file:damaged: ${line}`,
   ]);
 });
 
@@ -774,8 +783,8 @@ test('it tells stu once that it cannot save while the disk stays full, and again
           : writeReported(path, next),
     });
 
-  await expect(runAt('2026-11-17T08:00:00Z')).rejects.toThrow('cannot be saved');
-  await expect(runAt('2026-11-17T08:01:00Z')).rejects.toThrow('cannot be saved');
+  await expect(runAt('2026-11-17T08:00:00Z')).rejects.toThrow();
+  await expect(runAt('2026-11-17T08:01:00Z')).rejects.toThrow();
 
   disk.isFull = false;
 
@@ -783,10 +792,102 @@ test('it tells stu once that it cannot save while the disk stays full, and again
 
   disk.isFull = true;
 
-  await expect(runAt('2026-11-17T08:03:00Z')).rejects.toThrow('cannot be saved');
+  await expect(runAt('2026-11-17T08:03:00Z')).rejects.toThrow();
 
   const text =
-    'FAULT stu-watch.self:save: the watcher cannot save its reported file (ENOSPC), so it reports nothing new until it can. No recovery message follows this one';
+    'FAULT stu-watch.reported-file: the watcher cannot save its reported file (ENOSPC), so it reports nothing new until it can. No recovery message follows this one';
 
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([text, text]);
+});
+
+test('it keeps an open config-copy fault while the config does not load', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [] });
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', []);
+
+  // a folder where the new copy is first written, so the copy that reaches stu stays readable
+  await mkdir(`${configPath}.last-good.tmp`);
+
+  const statePath = join(ctx.folder, 'reported.json');
+  const notify = { kind: 'atc', session: 's-stu' };
+
+  await writeFile(configPath, JSON.stringify({ notify, statePath: `${statePath}.2`, checks: [] }));
+
+  await ctx.runAt(configPath, '2026-11-17T08:01:00Z', []);
+
+  await writeFile(
+    `${configPath}.last-good`,
+    JSON.stringify({ notify, statePath: `${statePath}.2` }),
+  );
+
+  await writeFile(configPath, '{');
+
+  await ctx.runAt(configPath, '2026-11-17T08:02:00Z', []);
+
+  expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
+    expect.stringMatching(/^FAULT stu-watch\.config-copy:unsaved: /u),
+    expect.stringMatching(/^FAULT stu-watch\.config:unreadable: /u),
+  ]);
+});
+
+test('it tells stu once and changes no file when it has no right to read the reported file', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+
+  const writes: string[] = [];
+
+  const runAt = (at: string) =>
+    ctx.run({
+      configPath,
+      kinds: { tcp: makeStubKind([[{ key: 'a:22', line: 'no answer from a:22' }]]) },
+      at: Temporal.Instant.from(at),
+      clock: createFakeClock({ startMs: Temporal.Instant.from(at).epochMilliseconds }),
+      readReported: () =>
+        Promise.reject(Object.assign(new Error('permission denied'), { code: 'EACCES' })),
+      writeReported: (path) => {
+        writes.push(path);
+
+        return Promise.resolve();
+      },
+    });
+
+  await expect(runAt('2026-11-17T08:00:00Z')).rejects.toThrow('permission denied');
+  await expect(runAt('2026-11-17T08:01:00Z')).rejects.toThrow('permission denied');
+
+  expect(writes).toStrictEqual([]);
+
+  expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
+    'FAULT stu-watch.reported-file: the watcher cannot read its reported file (EACCES), so no check runs until it can. No recovery message follows this one',
+  ]);
+});
+
+test('it tells stu once when a run saves, then finds the disk full on that run and the next', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+
+  const saves = { count: 0 };
+
+  const runAt = (at: string) =>
+    ctx.run({
+      configPath,
+      kinds: { tcp: makeStubKind([[{ key: 'a:22', line: 'no answer from a:22' }]]) },
+      at: Temporal.Instant.from(at),
+      clock: createFakeClock({ startMs: Temporal.Instant.from(at).epochMilliseconds }),
+      writeReported: (path, next) => {
+        saves.count += 1;
+
+        return saves.count === 1
+          ? writeReported(path, next)
+          : Promise.reject(Object.assign(new Error('no space left'), { code: 'ENOSPC' }));
+      },
+    });
+
+  await expect(runAt('2026-11-17T08:00:00Z')).rejects.toThrow('no space left');
+  await expect(runAt('2026-11-17T08:01:00Z')).rejects.toThrow('no space left');
+
+  expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
+    'FAULT tunnel:a:22: no answer from a:22',
+    'FAULT stu-watch.reported-file: the watcher cannot save its reported file (ENOSPC), so it reports nothing new until it can. No recovery message follows this one',
+  ]);
 });

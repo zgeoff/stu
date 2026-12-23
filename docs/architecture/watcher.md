@@ -143,25 +143,27 @@ the next run's resend settles it, as the next section describes.
 
 ## The watcher's own files
 
-A run needs its config to know whom to tell, and its reported file to know what it has told. When
-either one fails, the run tells stu under a check id that no config can hold, `stu-watch.self`.
+A run needs its config to know whom to tell, and its reported file to know what it has told. Each of
+the two has a check of its own, under an id that starts with `stu-watch.`, which no config can hold.
 
 Each config that loads leaves a copy of its `notify` block and `statePath` beside it, in a file that
-ends in `.last-good`. When the config doesn't load, or names an unknown notifier kind, the run
+ends in `.last-good`. When the config doesn't load, or its `notify` block fits no notifier, the run
 reaches stu through that copy, sends what it still owes, and opens one fault. It runs no other
 check, and clears no fault, because it can't know which checks the config still holds. The copy
 leaves out the checks, because a check's params can hold a token. The message leaves out the JSON
-parser's own text, because that text can quote a token.
+parser's own text and each unknown key, because either one can quote a token.
 
-A reported file that can't be read moves to a name that ends in `.damaged`, and the run starts an
-empty one. stu then hears again about each fault that is still open, and never hears of a recovery
-that came before that run, so the message says both.
+When the reported file holds damaged text, the run keeps a copy of it whose name ends in `.damaged`,
+and starts again from an empty one. stu then hears again about each fault that is still open, and
+never hears of a recovery that came before that run, so the message says both.
 
-When the reported file can't be saved, such as on a full disk, no send key can be stored, and a new
-fault would reach stu again on every run. So the run sends no new fault. It sends one message that
-it can't save, under a key made from the state still on file, which stays the same until a save
-works. atc then runs that message once, and again only after it forgets the key. No recovery
-follows, because the watcher has nowhere to remember that it sent the message.
+When the reported file can't be read for another reason, such as its permissions, the run changes
+nothing and runs no check, because the file may be whole. When the file can't be saved, such as on a
+full disk, no send key can be stored, and a new fault would reach stu again on every run, so the run
+sends no new fault. In both cases the run sends stu one message, under a key made from the message
+and the last state it saved. Both stay the same until a save works, so atc runs the message once
+while it remembers the key. No recovery follows, because the watcher has nowhere to remember that it
+sent the message.
 
 ## Sending each change once
 

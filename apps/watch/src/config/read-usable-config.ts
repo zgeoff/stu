@@ -1,7 +1,10 @@
-import { formatReason } from '@stu/faults';
-import type { Fault, Notifier, NotifierTable, WatchConfig } from '@stu/model';
+import type { Notifier, NotifierTable, WatchConfig } from '@stu/model';
 import { toSettledResult } from '@zgeoff/std';
+import { formatErrorCode } from '../own-files/format-error-code.ts';
+import type { OwnCheck } from '../own-files/types.ts';
+import { formatConfigReason } from './format-config-reason.ts';
 import { readLastGoodConfig } from './read-last-good-config.ts';
+import { UnknownNotifierError } from './unknown-notifier-error.ts';
 import { writeLastGoodConfig } from './write-last-good-config.ts';
 
 export interface ConfigSource {
@@ -11,17 +14,15 @@ export interface ConfigSource {
 }
 
 export interface UsableConfig {
-  // null: the config can't be read, so nobody knows its checks
+  // null: the config doesn't load, so nobody knows its checks
   readonly checks: WatchConfig['checks'] | null;
   readonly statePath: string;
   readonly notifier: Notifier;
-
-  // what is wrong with the config itself
-  readonly faults: readonly Fault[];
+  readonly ownChecks: readonly OwnCheck[];
 }
 
-// A config that doesn't load still names nobody to tell, so the run falls back on where the last
-// good one reached stu. Without one, it rejects with the config's own error.
+// A config that doesn't load names nobody to tell, so the run falls back on where the last good one
+// reached stu. Without one, it rejects with the config's own error.
 export async function readUsableConfig(source: ConfigSource): Promise<UsableConfig> {
   const read = await toSettledResult(readConfigWithNotifier(source));
 
@@ -39,10 +40,13 @@ export async function readUsableConfig(source: ConfigSource): Promise<UsableConf
     checks: null,
     statePath: lastGood.statePath,
     notifier: createNotifier(source.notifiers, lastGood.notify),
-    faults: [
+    ownChecks: [
       {
-        key: 'config',
-        line: `the watcher cannot read its config, so no check runs until it is fixed: ${formatConfigReason(read.reason)}`,
+        id: 'stu-watch.config',
+        fault: {
+          key: 'unreadable',
+          line: `the watcher cannot load its config, so no check runs until it is fixed: ${formatConfigReason(read.reason)}`,
+        },
       },
     ],
   };
@@ -61,15 +65,19 @@ async function readConfigWithNotifier(source: ConfigSource): Promise<UsableConfi
     checks: config.checks,
     statePath: config.statePath,
     notifier,
-    faults:
-      copy.status === 'fulfilled'
-        ? []
-        : [
-            {
-              key: 'config-copy',
-              line: `the watcher cannot save where to reach stu, so a later mistake in its config may go unreported: ${formatReason(copy.reason)}`,
-            },
-          ],
+    ownChecks: [
+      { id: 'stu-watch.config', fault: null },
+      {
+        id: 'stu-watch.config-copy',
+        fault:
+          copy.status === 'fulfilled'
+            ? null
+            : {
+                key: 'unsaved',
+                line: `the watcher cannot save where to reach stu beside its config (${formatErrorCode(copy.reason)}), so a later mistake in the config may go unreported`,
+              },
+      },
+    ],
   };
 }
 
@@ -79,13 +87,8 @@ function createNotifier(notifiers: NotifierTable, notify: WatchConfig['notify'])
   const makeNotifier = Object.hasOwn(notifiers, kind) ? notifiers[kind] : undefined;
 
   if (makeNotifier === undefined) {
-    throw new Error(`no notifier kind named ${kind}`);
+    throw new UnknownNotifierError(kind);
   }
 
   return makeNotifier(params);
-}
-
-// A JSON parser's message can quote the text around the mistake, which may be a token.
-function formatConfigReason(error: unknown): string {
-  return error instanceof SyntaxError ? 'it is not valid JSON' : formatReason(error);
 }
