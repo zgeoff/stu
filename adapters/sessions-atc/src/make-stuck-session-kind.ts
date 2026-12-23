@@ -33,7 +33,7 @@ function buildStuckFault(session: SessionSnapshot, nowMs: number): Fault {
 
   return {
     key: session.id,
-    line: `session ${session.name} is working with no activity for ${quietMin} min`,
+    line: `session ${session.name} is working with no activity for ${quietMin} min. A message to it doesn't clear this, only its own work does`,
   };
 }
 
@@ -45,5 +45,7 @@ async function readUnseenFaults(
 ): Promise<UnseenFault[]> {
   const arrivals = await sessions.readArrivalTimes(session.id);
 
-  return arrivals.includes(session.lastActivityAt) ? [{ key: session.id, isUnseen: true }] : [];
+  return arrivals.some((atMs) => atMs >= session.lastActivityAt)
+    ? [{ key: session.id, isUnseen: true }]
+    : [];
 }

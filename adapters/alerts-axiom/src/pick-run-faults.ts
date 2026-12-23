@@ -20,7 +20,10 @@ export function pickRunFaults(
   monitor: RunMonitor,
   items: readonly MonitorRun[],
 ): (Fault | UnseenFault)[] {
-  const [newestItem] = items.toSorted((left, right) => toEpochMs(right) - toEpochMs(left));
+  const [newestItem] = items.toSorted((left, right) =>
+    Temporal.Instant.compare(right.timestamp, left.timestamp),
+  );
+
   const newestRun = items.filter((item) => item.run.runId === newestItem?.run.runId);
   const open = newestRun.find((item) => item.state === 'open');
   const name = JSON.stringify(monitor.name);
@@ -43,8 +46,4 @@ export function pickRunFaults(
       line: `cannot see whether Axiom monitor ${name} is firing: ${reason}`,
     },
   ];
-}
-
-function toEpochMs(item: MonitorRun): number {
-  return Temporal.Instant.from(item.timestamp).epochMilliseconds;
 }

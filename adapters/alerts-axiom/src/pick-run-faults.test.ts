@@ -20,7 +20,7 @@ test('it gives no fault when every group of the newest run is closed', () => {
   const faults = pickRunFaults({ id: 'mon_a1', name: 'API errors' }, [
     { timestamp: '2026-11-17T07:55:00Z', state: 'closed', run: { runId: 'run_2' } },
     { timestamp: '2026-11-17T07:55:00Z', state: 'closed', run: { runId: 'run_2' } },
-    { timestamp: '2026-11-17T07:50:00Z', state: 'open', run: { runId: 'run_1' } },
+    { timestamp: '2026-11-17T07:54:59.9999Z', state: 'open', run: { runId: 'run_1' } },
   ]);
 
   expect(faults).toStrictEqual([]);
