@@ -19,7 +19,7 @@ export function makeStuckSessionKind(sessions: SessionsPort, clock: Pick<Clock, 
         .filter((session) => session.state === 'working')
         .map((session) =>
           nowMs - session.lastActivityAt > limits.stuckMin * 60_000
-            ? [buildStuckFault(session, nowMs)]
+            ? Promise.resolve([buildStuckFault(session, nowMs)])
             : readUnseenFaults(sessions, session),
         ),
     );
