@@ -31,11 +31,7 @@ A send that the run skips or cuts stays owed for the next run.
 
 A kind that can look, but can't see one of its faults, marks that key as unseen. The fault stays
 open when it is open, and nothing opens when it isn't, so a gap in what a kind sees never reads as a
-recovery. `session-stuck` marks a working session whose newest activity is a message to it, because
-atc counts the message as activity and a hung session then looks like a busy one.
-
-`df` answers for the filesystem above a folder that has nothing mounted on it, so a full disk that
-goes missing would read as recovered. A `disk` check with `mustBeMounted` throws in that case.
+recovery.
 
 A check with `everyMin` runs when that many minutes have passed since its last run, less a few
 seconds of slack, so a timer that fires a little early still runs it. A last run later than now also
@@ -91,9 +87,9 @@ body in a kind's thrown message.
 
 `alerts-prometheus` drops what Alertmanager never sends on. It drops `Watchdog` and `InfoInhibitor`,
 which Alertmanager routes to its null receiver. `Watchdog` always fires while Prometheus evaluates
-its rules, so the kind throws on an answer without it: no alert's absence counts as a recovery then.
-The kind needs a `Watchdog` alert in the rules of the Prometheus it reads. It also applies the
-chart's default inhibit rules, where a missing label equals a missing label:
+its rules, so the kind throws on an answer without it, and no alert missing from that answer counts
+as a recovery. The kind needs a `Watchdog` alert in the rules of the Prometheus it reads. It also
+applies the chart's default inhibit rules, where a missing label equals a missing label:
 
 - a `critical` alert silences a `warning` or `info` alert with the same `namespace` and `alertname`;
 - a `warning` alert silences an `info` alert with the same `namespace` and `alertname`;
