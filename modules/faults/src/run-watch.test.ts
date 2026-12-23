@@ -358,6 +358,11 @@ test('it runs a check with everyMin 15 again when its last run is later than now
   await ctx.runAt('2026-11-17T08:01:00Z', checks, { disk: kind }, ctx.notifier);
 
   expect(kind).toHaveBeenCalledTimes(2);
+
+  expect(ctx.file.state).toStrictEqual({
+    faults: {},
+    lastRun: { 'disk-main': '2026-11-17T08:01:00.000Z' },
+  });
 });
 
 test('it clears no fault of a check that was not due', async () => {
