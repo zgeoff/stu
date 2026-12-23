@@ -4,9 +4,6 @@
   "private": true,
   "description": "The verify CLI: drives the watcher against a throwaway atc daemon",
   "type": "module",
-  "scripts": {
-    "typecheck": "tsrs --noEmit"
-  },
   "dependencies": {
     "@atcx/contract": "catalog:",
     "@stu/model": "workspace:*",

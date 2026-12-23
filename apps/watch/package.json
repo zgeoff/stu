@@ -4,9 +4,6 @@
   "private": true,
   "description": "The watcher: one run of every due check, started by a systemd user timer",
   "type": "module",
-  "scripts": {
-    "typecheck": "tsrs --fast --noEmit"
-  },
   "dependencies": {
     "@stu/alerts-axiom": "workspace:*",
     "@stu/alerts-prometheus": "workspace:*",

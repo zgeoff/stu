@@ -2,12 +2,6 @@
   "$schema": "./node_modules/turbo/schema.json",
   // turbo otherwise writes a guidance block into the generated AGENTS.md
   "agentGuidance": false,
-  "tasks": {
-    "typecheck": {
-      // a package typechecks against its dependencies' source, which its own hash leaves out
-      "cache": false
-    }
-  },
   "boundaries": {
     "tags": {
       "app": {
