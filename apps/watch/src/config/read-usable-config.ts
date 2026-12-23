@@ -1,5 +1,9 @@
-import type { Notifier, NotifierTable, WatchConfig } from '@stu/model';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { Notifier, NotifierTable, SendOutcome, WatchConfig } from '@stu/model';
 import { toSettledResult } from '@zgeoff/std';
+import type { Clock } from '@zgeoff/std';
+import { createTimedNotifier } from '../create-timed-notifier.ts';
 import { formatErrorCode } from '../own-files/format-error-code.ts';
 import type { OwnCheck } from '../own-files/types.ts';
 import { formatConfigReason } from './format-config-reason.ts';
@@ -11,6 +15,7 @@ export interface ConfigSource {
   readonly configPath: string;
   readonly readConfig: (configPath: string) => Promise<WatchConfig>;
   readonly notifiers: NotifierTable;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 
 export interface UsableConfig {
@@ -57,6 +62,30 @@ async function readConfigWithNotifier(source: ConfigSource): Promise<UsableConfi
 
   const notifier = createNotifier(source.notifiers, config.notify);
 
+  const lastGood = await readLastGoodConfig(source.configPath);
+
+  // The copy holds the only address known to work, so a new one replaces it once a message gets there.
+  if (lastGood !== null && !isDeepStrictEqual(lastGood.notify, config.notify)) {
+    const sent = await sendNotifyChange(source, notifier, config.notify);
+
+    if (sent.kind !== 'sent') {
+      return {
+        checks: config.checks,
+        statePath: config.statePath,
+        notifier: createNotifier(source.notifiers, lastGood.notify),
+        ownChecks: [
+          {
+            id: 'stu-watch.config',
+            fault: {
+              key: 'notify',
+              line: `the watcher cannot send through the changed notify block of its config (${sent.reason}), so it still sends here`,
+            },
+          },
+        ],
+      };
+    }
+  }
+
   const copy = await toSettledResult(
     writeLastGoodConfig(source.configPath, { notify: config.notify, statePath: config.statePath }),
   );
@@ -91,4 +120,30 @@ function createNotifier(notifiers: NotifierTable, notify: WatchConfig['notify'])
   }
 
   return makeNotifier(params);
+}
+
+// A hung atc may not take the time that the checks need.
+const NOTIFY_CHANGE_MS = 5000;
+
+function sendNotifyChange(
+  source: ConfigSource,
+  notifier: Notifier,
+  notify: WatchConfig['notify'],
+): Promise<SendOutcome> {
+  const endMs = source.clock.now() + NOTIFY_CHANGE_MS;
+
+  const timed = createTimedNotifier(notifier, {
+    sendUntilMs: endMs,
+    sendsEndMs: endMs,
+    clock: source.clock,
+  });
+
+  const hash = createHash('sha256').update(JSON.stringify(notify)).digest('hex');
+
+  // The key stays the same for one block, so while the copy can't be saved, atc runs this once and
+  // not every minute.
+  return timed.send({
+    text: 'stu-watch sends its messages here from now on, because the notify block of its config changed',
+    idempotencyKey: `stu-watch:notify:${hash.slice(0, 32)}`,
+  });
 }

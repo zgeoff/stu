@@ -891,3 +891,103 @@ test('it tells stu once when a run saves, then finds the disk full on that run a
     'FAULT stu-watch.reported-file: the watcher cannot save its reported file (ENOSPC), so it reports nothing new until it can. No recovery message follows this one',
   ]);
 });
+
+test('it tells stu at the old session once while atc refuses the new one, and still runs the checks', async () => {
+  const ctx = await setupTest();
+
+  const folder = join(ctx.folder, 'refusing');
+
+  await mkdir(folder);
+
+  // the first key atc sees below is the one for the mistyped session, and every run tries it again
+  const atc = await startStubAtc(folder, {
+    major: 10,
+    unknownLost: [],
+    unknownStored: [],
+    dropFirstReply: [],
+    refusedKeys: { 0: 'no_such_session' },
+    messageReadRefusal: null,
+    sendAnswer: null,
+    sessions: [],
+  });
+
+  onTestFinished(() => atc.stop());
+
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+  const good = await readFile(configPath, 'utf8');
+
+  const runAt = (at: string, faults: readonly Fault[]) =>
+    ctx.run({
+      configPath,
+      kinds: { tcp: makeStubKind([faults]) },
+      at: Temporal.Instant.from(at),
+      clock: createFakeClock({ startMs: Temporal.Instant.from(at).epochMilliseconds }),
+      notifiers: ctx.buildAtcNotifiers(atc.socketPath),
+    });
+
+  await runAt('2026-11-17T08:00:00Z', []);
+  await writeFile(configPath, good.replace('s-stu', 's-sut'));
+  await runAt('2026-11-17T08:01:00Z', [{ key: 'a:22', line: 'no answer from a:22' }]);
+  await runAt('2026-11-17T08:02:00Z', [{ key: 'a:22', line: 'no answer from a:22' }]);
+  await writeFile(configPath, good);
+  await runAt('2026-11-17T08:03:00Z', [{ key: 'a:22', line: 'no answer from a:22' }]);
+
+  const line =
+    'the watcher cannot send through the changed notify block of its config (no_such_session), so it still sends here';
+
+  expect(atc.stored.map((message) => [message.session, message.text])).toStrictEqual([
+    ['s-stu', 'FAULT tunnel:a:22: no answer from a:22'],
+    ['s-stu', `FAULT stu-watch.config:notify: ${line}`],
+    [
+      's-stu',
+      `RECOVERED stu-watch.config:notify (failing since 2026-11-17T08:01:00.000Z): ${line}`,
+    ],
+  ]);
+});
+
+test('it moves to a new session once atc takes a message for it', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+  const text = await readFile(configPath, 'utf8');
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', []);
+
+  await writeFile(configPath, text.replace('s-stu', 's-next'));
+
+  await ctx.runAt(configPath, '2026-11-17T08:01:00Z', [
+    { key: 'a:22', line: 'no answer from a:22' },
+  ]);
+
+  await ctx.runAt(configPath, '2026-11-17T08:02:00Z', [
+    { key: 'a:22', line: 'no answer from a:22' },
+  ]);
+
+  expect(ctx.atc.stored.map((message) => [message.session, message.text])).toStrictEqual([
+    [
+      's-next',
+      'stu-watch sends its messages here from now on, because the notify block of its config changed',
+    ],
+    ['s-next', 'FAULT tunnel:a:22: no answer from a:22'],
+  ]);
+});
+
+test('it announces a new session once while the copy of its address cannot be saved', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [] });
+  const text = await readFile(configPath, 'utf8');
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', []);
+
+  await writeFile(configPath, text.replace('s-stu', 's-next'));
+
+  // a folder where the new copy is first written, so each write fails
+  await mkdir(`${configPath}.last-good.tmp`);
+
+  await ctx.runAt(configPath, '2026-11-17T08:01:00Z', []);
+  await ctx.runAt(configPath, '2026-11-17T08:02:00Z', []);
+
+  expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
+    'stu-watch sends its messages here from now on, because the notify block of its config changed',
+    expect.stringMatching(/^FAULT stu-watch\.config-copy:unsaved: /u),
+  ]);
+});

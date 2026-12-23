@@ -154,6 +154,11 @@ because it can't know which checks the config still holds. The copy leaves out t
 check's params can hold a token. The message leaves out the JSON parser's own text and each unknown
 key, because either one can quote a token.
 
+When the `notify` block changes, the run first sends a message through the new one, which says that
+the watcher now sends there. The copy keeps the old address until atc takes that message. While atc
+refuses it, such as for a mistyped `session`, the run sends through the old address, opens one fault
+that says so, and runs the checks as usual.
+
 When the reported file holds damaged text, the run keeps a copy of it whose name ends in `.damaged`
 when it can, and starts again from an empty one. stu then hears again about each fault that is still
 open, and never hears of a recovery that came before that run, so the message says both.
@@ -233,7 +238,6 @@ error when the pinned `@atcx/client` and `@atcx/contract` versions rise.
 
 - Nothing watches the watcher. A stopped timer is silent.
 - A config that has never loaded has no copy to reach stu through, so only the service's journal
-  shows its mistake. A `session` that atc doesn't know still loads, and that mistake also shows only
-  in the journal.
+  shows its mistake, such as a `session` that atc doesn't know.
 - A probe from this PC fails when the PC's own network is down, so the tcp and http kinds then
   report faults that are this PC's.

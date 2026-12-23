@@ -3,7 +3,6 @@ import { runWatch } from '@stu/faults';
 import type { WatchResult } from '@stu/faults';
 import type { KindTable, Notifier, Reported, SecretsPort } from '@stu/model';
 import { toSettledResult } from '@zgeoff/std';
-import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 import { buildSecretKinds } from './build-secret-kinds.ts';
 import { readUsableConfig } from './config/read-usable-config.ts';
@@ -18,7 +17,6 @@ export interface WatchOnce extends ConfigSource {
   readonly kinds: KindTable;
   readonly at: Temporal.Instant;
   readonly secrets: SecretsPort;
-  readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly readReported: (statePath: string) => Promise<Reported>;
   readonly writeReported: (statePath: string, next: Reported) => Promise<void>;
   readonly writeDamagedCopy: (statePath: string) => Promise<string>;
