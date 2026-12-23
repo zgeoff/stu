@@ -1,9 +1,9 @@
-import type { Fault, FetchHTTP, Kind } from '@stu/model';
+import type { Fault, FetchHTTP, Kind, UnseenFault } from '@stu/model';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 import { canMonitorResolve } from './can-monitor-resolve.ts';
-import { findFiringSince } from './find-firing-since.ts';
+import { pickRunFaults } from './pick-run-faults.ts';
 
 export interface AxiomAlertsPorts {
   readonly fetch: FetchHTTP;
@@ -22,9 +22,9 @@ const AXIOM_PARAMS = z.strictObject({
 const MONITOR = z.looseObject({
   id: z.string().min(1),
   name: z.string(),
-  type: z.enum(['Threshold', 'MatchEvent', 'AnomalyDetection']),
+  type: z.enum(['Threshold', 'MatchEvent', 'AnomalyDetection', 'NewValues']),
   disabled: z.boolean().optional(),
-  skipResolved: z.boolean().optional(),
+  intervalMinutes: z.number().positive().optional(),
 });
 
 const MONITORS_ANSWER = z.array(MONITOR);
@@ -188,8 +188,8 @@ async function readMonitorFaults(
   source: AxiomSource,
   monitors: readonly z.output<typeof MONITOR>[],
   now: Temporal.Instant,
-): Promise<Fault[]> {
-  const found: (Fault | null)[] = [];
+): Promise<(Fault | UnseenFault)[]> {
+  const found: (readonly (Fault | UnseenFault)[])[] = [];
   const queue = monitors.entries();
   let hasFailed = false;
 
@@ -200,7 +200,7 @@ async function readMonitorFaults(
       }
 
       try {
-        found[index] = await readMonitorFault(source, monitor, now);
+        found[index] = await readFaultsOfMonitor(source, monitor, now);
       } catch (error) {
         hasFailed = true;
         throw error;
@@ -210,41 +210,46 @@ async function readMonitorFaults(
 
   await Promise.all(Array.from({ length: HISTORY_READS_AT_ONCE }, readQueue));
 
-  return found.filter((fault) => fault !== null);
+  return found.flat();
 }
 
-const NOTIFICATION = z.looseObject({
+const RUN = z.looseObject({
   timestamp: z.iso.datetime({ offset: true }),
-  state: z.enum(['open', 'closed']),
+  state: z.enum(['open', 'closed', 'error']),
+  run: z.looseObject({ runId: z.string() }),
 });
 
-const HISTORY_ANSWER = z.array(NOTIFICATION);
+const RUNS_ANSWER = z.array(RUN);
 
-// A monitor still open from before the window would read as resolved, so the window is long.
-const HISTORY_WINDOW = Temporal.Duration.from({ hours: 30 * 24 });
+// A monitor with no run in three of its intervals isn't looking. The hour leaves room for a run that
+// Axiom lists late, and the day for a monitor that gives no interval.
+const WINDOW_INTERVALS = 3;
+const MIN_WINDOW_MINUTES = 60;
+const DEFAULT_INTERVAL_MINUTES = 24 * 60;
 
-async function readMonitorFault(
+// The kind reads runs because Axiom's notifications leave out every change it told no notifier of,
+// so a monitor that fires with no notifier would look healthy.
+async function readFaultsOfMonitor(
   source: AxiomSource,
   monitor: z.output<typeof MONITOR>,
   now: Temporal.Instant,
-): Promise<Fault | null> {
+): Promise<readonly (Fault | UnseenFault)[]> {
   const url = new URL(`${source.base}/v2/monitors/${encodeURIComponent(monitor.id)}/history`);
 
-  url.searchParams.set('startTime', now.subtract(HISTORY_WINDOW).toString());
-  url.searchParams.set('endTime', now.toString());
+  const windowMinutes = Math.max(
+    MIN_WINDOW_MINUTES,
+    WINDOW_INTERVALS * (monitor.intervalMinutes ?? DEFAULT_INTERVAL_MINUTES),
+  );
 
-  const history = await readAxiomAnswer(source, {
+  url.searchParams.set('startTime', now.subtract({ minutes: windowMinutes }).toString());
+  url.searchParams.set('endTime', now.toString());
+  url.searchParams.set('kind', 'run');
+
+  const items = await readAxiomAnswer(source, {
     url,
     what: `history of ${monitor.id}`,
-    schema: HISTORY_ANSWER,
+    schema: RUNS_ANSWER,
   });
 
-  const firingSince = findFiringSince(history);
-
-  return firingSince === null
-    ? null
-    : {
-        key: monitor.id,
-        line: `Axiom monitor ${JSON.stringify(monitor.name)} triggered at ${firingSince}`,
-      };
+  return pickRunFaults(monitor, items);
 }

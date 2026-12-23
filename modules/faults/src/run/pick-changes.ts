@@ -1,12 +1,16 @@
-import type { Fault, Reported } from '@stu/model';
-import { match } from 'ts-pattern';
+import type { Fault, Reported, UnseenFault } from '@stu/model';
+import { P, match } from 'ts-pattern';
 import { findOwn } from '../find-own.ts';
 import { getFaultPhase } from '../state/get-fault-phase.ts';
 import { moveFault } from '../state/move-fault.ts';
 
 // What a due check came to on this run. A check that wasn't due has no outcome.
 export type CheckOutcome =
-  | { readonly kind: 'ran'; readonly check: string; readonly faults: readonly Fault[] }
+  | {
+      readonly kind: 'ran';
+      readonly check: string;
+      readonly faults: readonly (Fault | UnseenFault)[];
+    }
   | { readonly kind: 'threw'; readonly check: string; readonly reason: string };
 
 export interface RunFindings {
@@ -54,17 +58,25 @@ function pickRanChanges(
   at: string,
 ): Reported {
   const seen = new Map<string, string>();
+  const unseen = new Set<string>();
 
   for (const fault of ran.faults) {
     const key = `${ran.check}:${fault.key}`;
 
-    if (!seen.has(key)) {
-      seen.set(key, fault.line);
-    }
+    match(fault)
+      .with({ isUnseen: true }, () => {
+        unseen.add(key);
+      })
+      .with({ line: P.string }, (visible) => {
+        if (!seen.has(key)) {
+          seen.set(key, visible.line);
+        }
+      })
+      .exhaustive();
   }
 
   const cleared = Object.entries(reported.faults)
-    .filter(([key, fault]) => fault.check === ran.check && !seen.has(key))
+    .filter(([key, fault]) => fault.check === ran.check && !seen.has(key) && !unseen.has(key))
     .reduce((next, [key]) => pickClearIfOpen(next, key), reported);
 
   return [...seen]

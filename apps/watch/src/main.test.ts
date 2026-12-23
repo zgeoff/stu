@@ -186,7 +186,10 @@ test('it reads each op:// reference with op, and no secret reaches a message, th
 
   const grafana = startStubGrafana({
     token: 'glsa_test_fake_secret',
-    firing: [{ alertname: 'DiskFull', severity: 'critical' }],
+    firing: [
+      { alertname: 'Watchdog', severity: 'none' },
+      { alertname: 'DiskFull', severity: 'critical' },
+    ],
   });
 
   const configPath = await ctx.seed.watchConfig({

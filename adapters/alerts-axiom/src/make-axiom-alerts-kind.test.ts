@@ -48,41 +48,49 @@ function setupTest() {
   };
 }
 
-test('it sends stu one open while a monitor triggers and one recovery once it resolves', async () => {
+test('it sends stu one open while a monitor with no notifier fires and one recovery once it resolves', async () => {
   const ctx = setupTest();
 
   const axiom = buildStubFetch({
     '/v2/monitors': [
-      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold', labelIds: [] }]),
-      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold', labelIds: [] }]),
+      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: [] }]),
+      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: [] }]),
     ],
     '/v2/monitors/mon_a1/history': [
       Response.json([
         {
           checkId: 'mon_a1',
-          name: 'Resolved: API errors',
+          kind: 'run',
+          name: 'API errors',
           state: 'closed',
-          timestamp: '2026-11-16T10:00:00Z',
+          timestamp: '2026-11-17T07:53:00Z',
+          run: { runId: 'run_1', matchingValue: 2 },
         },
         {
           checkId: 'mon_a1',
-          name: 'Triggered: API errors',
+          kind: 'run',
+          name: 'API errors',
           state: 'open',
           timestamp: '2026-11-17T07:58:00Z',
+          run: { runId: 'run_2', matchingValue: 60 },
         },
       ]),
       Response.json([
         {
           checkId: 'mon_a1',
-          name: 'Triggered: API errors',
+          kind: 'run',
+          name: 'API errors',
           state: 'open',
           timestamp: '2026-11-17T07:58:00Z',
+          run: { runId: 'run_2', matchingValue: 60 },
         },
         {
           checkId: 'mon_a1',
-          name: 'Resolved: API errors',
+          kind: 'run',
+          name: 'API errors',
           state: 'closed',
           timestamp: '2026-11-17T08:03:00Z',
+          run: { runId: 'run_3', matchingValue: 1 },
         },
       ]),
     ],
@@ -92,17 +100,25 @@ test('it sends stu one open while a monitor triggers and one recovery once it re
   await ctx.runAt('2026-11-17T08:05:00Z', axiom.fetch);
 
   expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
-    'FAULT axiom:mon_a1: Axiom monitor "API errors" triggered at 2026-11-17T07:58:00Z',
-    'RECOVERED axiom:mon_a1 (failing since 2026-11-17T08:00:00.000Z): Axiom monitor "API errors" triggered at 2026-11-17T07:58:00Z',
+    'FAULT axiom:mon_a1: Axiom monitor "API errors" is firing as of 2026-11-17T07:58:00Z',
+    'RECOVERED axiom:mon_a1 (failing since 2026-11-17T08:00:00.000Z): Axiom monitor "API errors" is firing as of 2026-11-17T07:58:00Z',
   ]);
 });
 
-test('it asks for the last 30 days of history with the token', async () => {
+test('it asks for the runs of three intervals, an hour at least and three days without an interval, with the token', async () => {
   const ctx = setupTest();
 
   const axiom = buildStubFetch({
-    '/v2/monitors': [Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }])],
+    '/v2/monitors': [
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', intervalMinutes: 5 },
+        { id: 'mon_b2', name: 'Queue depth', type: 'Threshold', intervalMinutes: 60 },
+        { id: 'mon_c3', name: 'Daily sync', type: 'AnomalyDetection' },
+      ]),
+    ],
     '/v2/monitors/mon_a1/history': [Response.json([])],
+    '/v2/monitors/mon_b2/history': [Response.json([])],
+    '/v2/monitors/mon_c3/history': [Response.json([])],
   });
 
   ctx.clock.nowMs = Temporal.Instant.from('2026-11-17T08:00:00Z').epochMilliseconds;
@@ -117,21 +133,29 @@ test('it asks for the last 30 days of history with the token', async () => {
   ).toStrictEqual([
     ['/v2/monitors', 'Bearer xaat-test-token'],
     [
-      '/v2/monitors/mon_a1/history?startTime=2026-10-18T08%3A00%3A00Z&endTime=2026-11-17T08%3A00%3A00Z',
+      '/v2/monitors/mon_a1/history?startTime=2026-11-17T07%3A00%3A00Z&endTime=2026-11-17T08%3A00%3A00Z&kind=run',
+      'Bearer xaat-test-token',
+    ],
+    [
+      '/v2/monitors/mon_b2/history?startTime=2026-11-17T05%3A00%3A00Z&endTime=2026-11-17T08%3A00%3A00Z&kind=run',
+      'Bearer xaat-test-token',
+    ],
+    [
+      '/v2/monitors/mon_c3/history?startTime=2026-11-14T08%3A00%3A00Z&endTime=2026-11-17T08%3A00%3A00Z&kind=run',
       'Bearer xaat-test-token',
     ],
   ]);
 });
 
-test('it asks for no history of a disabled, a skip-resolved or a MatchEvent monitor, and gives no fault for them', async () => {
+test('it asks for no history of a disabled, a MatchEvent or a NewValues monitor, and gives no fault for them', async () => {
   const ctx = setupTest();
 
   const axiom = buildStubFetch({
     '/v2/monitors': [
       Response.json([
         { id: 'mon_off', name: 'Off', type: 'Threshold', disabled: true },
-        { id: 'mon_skip', name: 'Skips resolved', type: 'Threshold', skipResolved: true },
         { id: 'mon_match', name: 'Each match', type: 'MatchEvent' },
+        { id: 'mon_new', name: 'New hosts', type: 'NewValues' },
       ]),
     ],
   });
@@ -143,6 +167,31 @@ test('it asks for no history of a disabled, a skip-resolved or a MatchEvent moni
 
   expect(faults).toStrictEqual([]);
   expect(axiom.requests.map((request) => request.target)).toStrictEqual(['/v2/monitors']);
+});
+
+test('it sends no recovery and says once that it cannot see a firing monitor that stops running', async () => {
+  const ctx = setupTest();
+  const monitor = { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] };
+
+  const axiom = buildStubFetch({
+    '/v2/monitors': [Response.json([monitor]), Response.json([monitor]), Response.json([monitor])],
+    '/v2/monitors/mon_a1/history': [
+      Response.json([
+        { state: 'open', timestamp: '2026-11-17T07:58:00Z', run: { runId: 'run_1' } },
+      ]),
+      Response.json([]),
+      Response.json([]),
+    ],
+  });
+
+  await ctx.runAt('2026-11-17T08:00:00Z', axiom.fetch);
+  await ctx.runAt('2026-11-17T08:05:00Z', axiom.fetch);
+  await ctx.runAt('2026-11-17T08:10:00Z', axiom.fetch);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT axiom:mon_a1: Axiom monitor "API errors" is firing as of 2026-11-17T07:58:00Z',
+    'FAULT axiom:mon_a1:unseen: cannot see whether Axiom monitor "API errors" is firing: Axiom lists no recent run of it',
+  ]);
 });
 
 test('it throws for a monitor type it does not know', async () => {
@@ -172,7 +221,9 @@ test('it sends no recovery and names only the status and monitor when one histor
       Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }]),
     ],
     '/v2/monitors/mon_a1/history': [
-      Response.json([{ state: 'open', timestamp: '2026-11-17T07:58:00Z' }]),
+      Response.json([
+        { state: 'open', timestamp: '2026-11-17T07:58:00Z', run: { runId: 'run_1' } },
+      ]),
       new Response('upstream at api.example.invalid failed', { status: 502 }),
     ],
   });
@@ -181,7 +232,7 @@ test('it sends no recovery and names only the status and monitor when one histor
   await ctx.runAt('2026-11-17T08:05:00Z', axiom.fetch);
 
   expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
-    'FAULT axiom:mon_a1: Axiom monitor "API errors" triggered at 2026-11-17T07:58:00Z',
+    'FAULT axiom:mon_a1: Axiom monitor "API errors" is firing as of 2026-11-17T07:58:00Z',
     'FAULT axiom: cannot run: axiom answered 502 for history of mon_a1',
   ]);
 });
@@ -223,7 +274,9 @@ test('it reads ten histories that each wait until four are in flight, never more
 
     inFlight.now -= 1;
 
-    return Response.json([{ state: 'open', timestamp: '2026-11-17T07:58:00Z' }]);
+    return Response.json([
+      { state: 'open', timestamp: '2026-11-17T07:58:00Z', run: { runId: 'run_1' } },
+    ]);
   };
 
   const faults = await ctx.readFaults(heldFetch, {
@@ -234,7 +287,7 @@ test('it reads ten histories that each wait until four are in flight, never more
   expect(faults).toStrictEqual(
     ids.map((id) => ({
       key: id,
-      line: `Axiom monitor "Errors ${id}" triggered at 2026-11-17T07:58:00Z`,
+      line: `Axiom monitor "Errors ${id}" is firing as of 2026-11-17T07:58:00Z`,
     })),
   );
 

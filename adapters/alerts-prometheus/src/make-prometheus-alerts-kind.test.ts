@@ -58,10 +58,17 @@ test('it sends stu one open while an alert fires and one recovery once it stops'
               },
               value: [1_794_900_000, '1'],
             },
+            { metric: { alertname: 'Watchdog', severity: 'none' } },
           ],
         },
       }),
-      Response.json({ status: 'success', data: { resultType: 'vector', result: [] } }),
+      Response.json({
+        status: 'success',
+        data: {
+          resultType: 'vector',
+          result: [{ metric: { alertname: 'Watchdog', severity: 'none' } }],
+        },
+      }),
     ],
   });
 
@@ -85,7 +92,10 @@ test('it sends no recovery and names only the status when Grafana answers 502 af
         status: 'success',
         data: {
           resultType: 'vector',
-          result: [{ metric: { alertname: 'HostDown', instance: '192.0.2.7:9100' } }],
+          result: [
+            { metric: { alertname: 'Watchdog', severity: 'none' } },
+            { metric: { alertname: 'HostDown', instance: '192.0.2.7:9100' } },
+          ],
         },
       }),
       new Response('bad gateway at grafana.example.invalid', { status: 502 }),
@@ -98,6 +108,36 @@ test('it sends no recovery and names only the status when Grafana answers 502 af
   expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
     'FAULT prometheus:alertname="HostDown",instance="192.0.2.7:9100": Prometheus alert HostDown (no severity) is firing: instance="192.0.2.7:9100"',
     'FAULT prometheus: cannot run: grafana answered 502',
+  ]);
+});
+
+test('it sends no recovery and says once that it cannot run while the always-firing Watchdog is missing', async () => {
+  const ctx = setupTest();
+
+  const grafana = buildStubFetch({
+    '/api/datasources/proxy/uid/prom-test/api/v1/query': [
+      Response.json({
+        status: 'success',
+        data: {
+          resultType: 'vector',
+          result: [
+            { metric: { alertname: 'Watchdog', severity: 'none' } },
+            { metric: { alertname: 'VolumeFull', namespace: 'demo', severity: 'critical' } },
+          ],
+        },
+      }),
+      Response.json({ status: 'success', data: { resultType: 'vector', result: [] } }),
+      Response.json({ status: 'success', data: { resultType: 'vector', result: [] } }),
+    ],
+  });
+
+  await ctx.runAt('2026-11-17T08:00:00Z', grafana.fetch);
+  await ctx.runAt('2026-11-17T08:01:00Z', grafana.fetch);
+  await ctx.runAt('2026-11-17T08:02:00Z', grafana.fetch);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT prometheus:alertname="VolumeFull",namespace="demo",severity="critical": Prometheus alert VolumeFull (critical) is firing: namespace="demo"',
+    'FAULT prometheus: cannot run: prometheus has no firing Watchdog alert, so its rules may not be running',
   ]);
 });
 
@@ -141,7 +181,13 @@ test('it asks the proxy for the firing ALERTS with the token, trimming a trailin
 
   const grafana = buildStubFetch({
     '/api/datasources/proxy/uid/prom-test/api/v1/query': [
-      Response.json({ status: 'success', data: { resultType: 'vector', result: [] } }),
+      Response.json({
+        status: 'success',
+        data: {
+          resultType: 'vector',
+          result: [{ metric: { alertname: 'Watchdog', severity: 'none' } }],
+        },
+      }),
     ],
   });
 

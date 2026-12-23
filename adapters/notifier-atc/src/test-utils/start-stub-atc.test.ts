@@ -370,7 +370,9 @@ test('it answers /session/list with the descriptor of each session its rules hol
     refusedKeys: {},
     messageReadRefusal: null,
     sendAnswer: null,
-    sessions: [{ descriptor: { id: 's1-k9q1r', name: 'build-lane' }, lastActivityAt: 5 }],
+    sessions: [
+      { descriptor: { id: 's1-k9q1r', name: 'build-lane' }, lastActivityAt: 5, events: [] },
+    ],
   });
 
   const answer = await stub.client.read((procedures) => procedures.session.list({}));
@@ -413,6 +415,7 @@ test('it answers /session/list with a recorded descriptor that the atc session s
           lifecycle: { desired: 'run', vm: 'none', harness: 'exited', attachment: 'local' },
         },
         lastActivityAt: 1_794_900_000_000,
+        events: [],
       },
     ],
   });
@@ -438,7 +441,9 @@ test('it answers /session/get with the session and its last activity', async () 
     refusedKeys: {},
     messageReadRefusal: null,
     sendAnswer: null,
-    sessions: [{ descriptor: { id: 's1-k9q1r', name: 'build-lane' }, lastActivityAt: 5 }],
+    sessions: [
+      { descriptor: { id: 's1-k9q1r', name: 'build-lane' }, lastActivityAt: 5, events: [] },
+    ],
   });
 
   const answer = await stub.client.read((procedures) =>
@@ -456,6 +461,36 @@ test('it answers /session/get with the session and its last activity', async () 
       sessionRecord: null,
       turn: null,
     },
+  });
+});
+
+test('it answers /events/read with the events of the session', async () => {
+  const ctx = await setupTest();
+
+  const stub = await ctx.startAtc({
+    major: 10,
+    unknownLost: [],
+    unknownStored: [],
+    dropFirstReply: [],
+    refusedKeys: {},
+    messageReadRefusal: null,
+    sendAnswer: null,
+    sessions: [
+      {
+        descriptor: { id: 's1-k9q1r', name: 'build-lane' },
+        lastActivityAt: 5,
+        events: [{ at: 5, kind: 'message-queued' }],
+      },
+    ],
+  });
+
+  const answer = await stub.client.read((procedures) =>
+    procedures.events.read({ session: 's1-k9q1r' }),
+  );
+
+  expect(answer).toStrictEqual({
+    kind: 'answered',
+    body: { events: [{ at: 5, kind: 'message-queued' }], cursor: 'c-1', more: false },
   });
 });
 

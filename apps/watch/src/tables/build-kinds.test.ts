@@ -93,7 +93,13 @@ test('it runs every check of the example config without a throw', async () => {
 
   const api = buildStubFetch({
     '/api/datasources/proxy/uid/PROMETHEUS_UID/api/v1/query': [
-      Response.json({ status: 'success', data: { resultType: 'vector', result: [] } }),
+      Response.json({
+        status: 'success',
+        data: {
+          resultType: 'vector',
+          result: [{ metric: { alertname: 'Watchdog', severity: 'none' } }],
+        },
+      }),
     ],
     '/v2/monitors': [Response.json([])],
     '/v1/messages': Array.from({ length: 4 }, () => new Response(null, { headers: usageHeaders })),
@@ -104,6 +110,7 @@ test('it runs every check of the example config without a throw', async () => {
       {
         descriptor: buildMockSessionDescriptor({ id: 's1-k9q1r', name: 'build-lane' }),
         lastActivityAt: 1_794_900_000_000,
+        events: [],
       },
     ],
     api.fetch,
@@ -140,6 +147,7 @@ test('it gives the dead session kind the sessions atc lists', async () => {
           lifecycle: { desired: 'run', vm: 'none', harness: 'exited', attachment: 'local' },
         }),
         lastActivityAt: 1_794_900_000_000,
+        events: [],
       },
     ],
     buildStubFetch({}).fetch,
@@ -163,6 +171,7 @@ test('it gives the stuck session kind the last activity atc reads for each sessi
       {
         descriptor: buildMockSessionDescriptor({ id: 's2-m4x2p', name: 'idle-lane' }),
         lastActivityAt: 1_794_900_000_000 - 45 * 60_000,
+        events: [],
       },
     ],
     buildStubFetch({}).fetch,
@@ -171,7 +180,10 @@ test('it gives the stuck session kind the last activity atc reads for each sessi
   const faults = await kinds['session-stuck']?.({ stuckMin: 30 });
 
   expect(faults).toStrictEqual([
-    { key: 's2-m4x2p', line: 'session idle-lane is working with no activity for 45 min' },
+    {
+      key: 's2-m4x2p',
+      line: "session idle-lane is working with no activity for 45 min. A message to it doesn't clear this, only its own work does",
+    },
   ]);
 });
 
@@ -183,6 +195,7 @@ test('it gives the stuck session kind no fault for a session active within stuck
       {
         descriptor: buildMockSessionDescriptor({ id: 's3-p7w2c', name: 'busy-lane' }),
         lastActivityAt: 1_794_900_000_000 - 10 * 60_000,
+        events: [],
       },
     ],
     buildStubFetch({}).fetch,

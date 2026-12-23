@@ -1,5 +1,5 @@
-import type { Kind, KindTable, SecretAnswer, SecretsPort } from '@stu/model';
-import { match } from 'ts-pattern';
+import type { Fault, Kind, KindTable, SecretAnswer, SecretsPort, UnseenFault } from '@stu/model';
+import { P, match } from 'ts-pattern';
 import { z } from 'zod';
 
 // The kinds share one cache of answers, so a reference that several checks use costs one 1Password
@@ -44,10 +44,15 @@ function makeSecretKind(
       },
     );
 
-    return faults.map((fault) => ({
-      key: toMaskedText(fault.key, masks),
-      line: toMaskedText(fault.line, masks),
-    }));
+    return faults.map((fault) => {
+      const key = toMaskedText(fault.key, masks);
+
+      return match(fault)
+        .returnType<Fault | UnseenFault>()
+        .with({ isUnseen: true }, () => ({ key, isUnseen: true }))
+        .with({ line: P.string }, (visible) => ({ key, line: toMaskedText(visible.line, masks) }))
+        .exhaustive();
+    });
   };
 }
 

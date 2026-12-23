@@ -23,6 +23,7 @@ test('it sees one fault keyed by the session id for a working session idle past 
       's2-m4x2p': { lastActivityAt: nowMs - 5 * 60_000 },
       's3-p7t0w': { lastActivityAt: nowMs - 90 * 60_000 },
     },
+    { 's2-m4x2p': { events: [{ at: nowMs - 5 * 60_000, kind: 'working' }] } },
   );
 
   const kind = makeStuckSessionKind(createSessionsAtc(reader), createFakeClock({ startMs: nowMs }));
@@ -30,8 +31,75 @@ test('it sees one fault keyed by the session id for a working session idle past 
   const faults = await kind({ stuckMin: 30 });
 
   expect(faults).toStrictEqual([
-    { key: 's1-k9q1r', line: 'session build-lane is working with no activity for 45 min' },
+    {
+      key: 's1-k9q1r',
+      line: "session build-lane is working with no activity for 45 min. A message to it doesn't clear this, only its own work does",
+    },
   ]);
+});
+
+test.each(['message-queued', 'message-delivered', 'notice-queued', 'notice-delivered'])(
+  'it leaves a working session unseen when its newest activity is a %s event',
+  async (kindOfEvent) => {
+    const nowMs = 1_794_900_000_000;
+    const hung = buildMockSessionDescriptor({ id: 's1-k9q1r', name: 'build-lane' });
+
+    const reader = buildStubAtcReader(
+      { sessions: [hung] },
+      { 's1-k9q1r': { lastActivityAt: nowMs - 60_000 } },
+      {
+        's1-k9q1r': {
+          events: [
+            { at: nowMs - 45 * 60_000, kind: 'working' },
+            { at: nowMs - 60_000, kind: kindOfEvent },
+          ],
+        },
+      },
+    );
+
+    const kind = makeStuckSessionKind(
+      createSessionsAtc(reader),
+      createFakeClock({ startMs: nowMs }),
+    );
+
+    const faults = await kind({ stuckMin: 30 });
+
+    expect(faults).toStrictEqual([{ key: 's1-k9q1r', isUnseen: true }]);
+  },
+);
+
+test('it leaves a working session unseen when a message arrives after its activity was read', async () => {
+  const nowMs = 1_794_900_000_000;
+  const hung = buildMockSessionDescriptor({ id: 's1-k9q1r', name: 'build-lane' });
+
+  const reader = buildStubAtcReader(
+    { sessions: [hung] },
+    { 's1-k9q1r': { lastActivityAt: nowMs - 60_000 } },
+    { 's1-k9q1r': { events: [{ at: nowMs - 10, kind: 'message-queued' }] } },
+  );
+
+  const kind = makeStuckSessionKind(createSessionsAtc(reader), createFakeClock({ startMs: nowMs }));
+
+  const faults = await kind({ stuckMin: 30 });
+
+  expect(faults).toStrictEqual([{ key: 's1-k9q1r', isUnseen: true }]);
+});
+
+test('it sees no fault for a working session active after the last message to it', async () => {
+  const nowMs = 1_794_900_000_000;
+  const busy = buildMockSessionDescriptor({ id: 's1-k9q1r', name: 'build-lane' });
+
+  const reader = buildStubAtcReader(
+    { sessions: [busy] },
+    { 's1-k9q1r': { lastActivityAt: nowMs - 30_000 } },
+    { 's1-k9q1r': { events: [{ at: nowMs - 60_000, kind: 'message-delivered' }] } },
+  );
+
+  const kind = makeStuckSessionKind(createSessionsAtc(reader), createFakeClock({ startMs: nowMs }));
+
+  const faults = await kind({ stuckMin: 30 });
+
+  expect(faults).toStrictEqual([]);
 });
 
 test.each(['idle', 'blocked', 'done', 'error', 'exited'] as const)(

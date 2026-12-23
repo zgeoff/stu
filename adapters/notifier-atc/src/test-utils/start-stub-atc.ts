@@ -21,6 +21,9 @@ export interface StubAtcSession {
   // the session as /session/list answers it
   readonly descriptor: Readonly<Record<string, unknown>> & { readonly id: string };
   readonly lastActivityAt: number;
+
+  // the events /events/read answers with for the session
+  readonly events: readonly Readonly<Record<string, unknown>>[];
 }
 
 // How the stub daemon treats each idempotency key, by the order it first sees the key: 0 is the
@@ -181,6 +184,14 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
         };
   };
 
+  const replyToEventsRead = (input: Readonly<Record<string, unknown>>): StubAtcReply => {
+    const found = rules.sessions.find((session) => session.descriptor.id === input['session']);
+
+    return found === undefined
+      ? { kind: 'refuse', code: 'bad_args', data: {}, thenClose: false }
+      : { kind: 'answer', body: { events: found.events, cursor: 'c-1', more: false } };
+  };
+
   const replyToHello = (input: Readonly<Record<string, unknown>>): StubAtcReply => {
     hellos.push(input);
 
@@ -212,6 +223,7 @@ export async function startStubAtc(folder: string, rules: StubAtcRules) {
     '/message/get': replyToMessageRead,
     '/session/list': replyToSessionList,
     '/session/get': replyToSessionGet,
+    '/events/read': replyToEventsRead,
   };
 
   // a hello is recorded on its own, and every other request in the order it came

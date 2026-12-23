@@ -12,8 +12,8 @@ test('it reads the share used and the space available of each line, in order', (
   );
 
   expect(usage).toStrictEqual([
-    { availableKB: 24_556_712, usedPct: 95 },
-    { availableKB: 900_000_000, usedPct: 10 },
+    { availableKB: 24_556_712, usedPct: 95, mountPoint: '/' },
+    { availableKB: 900_000_000, usedPct: 10, mountPoint: '/mnt/tank data' },
   ]);
 });
 

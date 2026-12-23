@@ -9,8 +9,18 @@ export interface Fault {
   readonly line: string;
 }
 
-// A check kind: from its params to the faults it sees now. It throws when it cannot look.
-export type Kind = (params: Readonly<Record<string, unknown>>) => Promise<readonly Fault[]>;
+// A fault the check can't see now, so can't tell whether it is over. One that is open stays open, and
+// one that isn't open sends nothing.
+export interface UnseenFault {
+  readonly key: string;
+  readonly isUnseen: true;
+}
+
+// A check kind: from its params to the faults it sees now, and the keys it can't see. It throws when
+// it cannot look at all.
+export type Kind = (
+  params: Readonly<Record<string, unknown>>,
+) => Promise<readonly (Fault | UnseenFault)[]>;
 
 export type KindTable = Readonly<Record<string, Kind>>;
 
@@ -99,6 +109,10 @@ export interface SessionSnapshot {
 
 export interface SessionsPort {
   readonly listSessions: () => Promise<readonly SessionSnapshot[]>;
+
+  // the epoch ms at which something from outside, such as a message, last reached the session's queue
+  // or the session: the newest few
+  readonly readArrivalTimes: (sessionID: string) => Promise<readonly number[]>;
 }
 
 export interface ProgramRunOptions {

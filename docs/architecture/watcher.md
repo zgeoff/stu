@@ -29,6 +29,10 @@ The send window leaves the run time to save what it found when atc hangs. No sen
 run is past its send window, and the run cuts a send still running a little after the window closes.
 A send that the run skips or cuts stays owed for the next run.
 
+A kind that can look, but can't see one of its faults, marks that key as unseen. The fault stays
+open when it is open, and nothing opens when it isn't, so a gap in what a kind sees never reads as a
+recovery.
+
 A check with `everyMin` runs when that many minutes have passed since its last run, less a few
 seconds of slack, so a timer that fires a little early still runs it. A last run later than now also
 makes the check due, so one run with the clock ahead can't hold the check back. A run that throws
@@ -78,12 +82,14 @@ body in a kind's thrown message.
 | Kind                | Reads                                                                 | Fault key                                                                         |
 | ------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `alerts-prometheus` | `ALERTS{alertstate="firing"}`, through Grafana's datasource proxy     | the alert's labels without `__name__` and `alertstate`, sorted, as `name="value"` |
-| `alerts-axiom`      | each monitor's recent notifications, from Axiom's API                 | the monitor's id                                                                  |
+| `alerts-axiom`      | each monitor's recent runs, from Axiom's API                          | the monitor's id, and `<id>:unseen` when the kind can't see it                    |
 | `quota-anthropic`   | each Claude slot's unified rate-limit headers, from a 1-token request | the slot's id in the config                                                       |
 
 `alerts-prometheus` drops what Alertmanager never sends on. It drops `Watchdog` and `InfoInhibitor`,
-which Alertmanager routes to its null receiver. It also applies the chart's default inhibit rules,
-where a missing label equals a missing label:
+which Alertmanager routes to its null receiver. `Watchdog` always fires while Prometheus evaluates
+its rules, so the kind throws on an answer without it, and no alert missing from that answer counts
+as a recovery. The kind needs a `Watchdog` alert in the rules of the Prometheus it reads. It also
+applies the chart's default inhibit rules, where a missing label equals a missing label:
 
 - a `critical` alert silences a `warning` or `info` alert with the same `namespace` and `alertname`;
 - a `warning` alert silences an `info` alert with the same `namespace` and `alertname`;
@@ -92,13 +98,13 @@ where a missing label equals a missing label:
 These rules copy the observability stack's. When you change the stack's inhibit rules, make the same
 change here.
 
-`alerts-axiom` counts a monitor as firing while the newest notification in its history is `open`.
-When an `open` and a `closed` notification share the newest time, the monitor counts as firing.
-Axiom records notifications sent, not state changes, so the kind reads only `Threshold` and
-`AnomalyDetection` monitors that are enabled and send resolved notices. The kind asks for no history
-of any other monitor, because its newest notification can stay `open` after its condition ends. A
-monitor type the kind doesn't know makes it throw. A monitor open for longer than the kind's history
-window with no new notification reads as resolved.
+`alerts-axiom` counts a monitor as firing while its newest run left it `open`, and one open group is
+enough for a monitor that groups its results. The kind reads runs because Axiom's notifications
+leave out a change that no notifier was told of, so a monitor with no notifier would always look
+healthy. When a monitor's newest run failed, or it has no run within a few of its intervals, the
+kind marks its fault as unseen and opens a second fault that says so. The kind reads only enabled
+`Threshold` and `AnomalyDetection` monitors, because a disabled monitor stops running and the other
+types never resolve. A monitor type the kind doesn't know makes it throw.
 
 `alerts-axiom` reads the monitor list, then at most 4 histories at a time, so a run sends Axiom a
 small burst however many monitors it has. Each request has its own time limit, and the whole kind
