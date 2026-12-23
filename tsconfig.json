@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
   // a wildcard skips a dot-named folder
-  "include": ["**/*", ".claude/hooks/*.ts"],
+  "include": ["**/*", ".claude/hooks/**/*.ts"],
+  // git ignores build output
   "exclude": ["**/dist"]
 }
