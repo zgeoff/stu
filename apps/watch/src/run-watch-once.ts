@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { runWatch } from '@stu/faults';
 import type { WatchResult } from '@stu/faults';
 import type { KindTable, Notifier, Reported, SecretsPort } from '@stu/model';
@@ -11,6 +10,7 @@ import { createTimedNotifier } from './create-timed-notifier.ts';
 import { makeTimedKind } from './make-timed-kind.ts';
 import { buildOwnChecks } from './own-files/build-own-checks.ts';
 import { formatErrorCode } from './own-files/format-error-code.ts';
+import { sendUnsavedMessage } from './own-files/send-unsaved-message.ts';
 import type { OwnCheck } from './own-files/types.ts';
 
 export interface WatchOnce extends ConfigSource {
@@ -129,20 +129,13 @@ async function readUsableReported(
   };
 }
 
-// A message with no saved send key, because the file that holds the keys is the one that failed. Its
-// key comes from the text and the basis, which stay the same while the failure lasts, so atc runs the
-// message once and not every minute.
+// The text and the basis stay the same while the failure lasts, so stu hears of it once.
 async function writeAlarm(alarm: Notifier, problem: string, basis: string): Promise<void> {
-  const text = `FAULT stu-watch.reported-file: ${problem}. No recovery message follows this one`;
-  const hash = createHash('sha256').update(`${text}\n${basis}`).digest('hex');
-  const idempotencyKey = `stu-watch:${hash.slice(0, 32)}`;
-
-  const sent = await alarm.send({ text, idempotencyKey });
-
-  // atc never runs the first key now, on this run or a later one, so each run moves on to the second
-  if (sent.kind === 'rekey') {
-    await alarm.send({ text, idempotencyKey: `${idempotencyKey}:2` });
-  }
+  await sendUnsavedMessage(
+    alarm,
+    `FAULT stu-watch.reported-file: ${problem}. No recovery message follows this one`,
+    basis,
+  );
 }
 
 // A run can save, then fail to save again. The alarm's key comes from the last state saved, which the

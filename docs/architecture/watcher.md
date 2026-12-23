@@ -155,7 +155,7 @@ check's params can hold a token. The message leaves out the JSON parser's own te
 key, because either one can quote a token.
 
 When the `notify` block changes, the run first sends a message through the new one, which says that
-the watcher now sends there. The copy keeps the old address until atc takes that message. While atc
+the config now names it. The copy keeps the old address until atc takes that message. While atc
 refuses it, such as for a mistyped `session`, the run sends through the old address, opens one fault
 that says so, and runs the checks as usual.
 
@@ -238,6 +238,6 @@ error when the pinned `@atcx/client` and `@atcx/contract` versions rise.
 
 - Nothing watches the watcher. A stopped timer is silent.
 - A config that has never loaded has no copy to reach stu through, so only the service's journal
-  shows its mistake, such as a `session` that atc doesn't know.
+  shows its mistake. A `session` that atc doesn't know shows there only once a message is due.
 - A probe from this PC fails when the PC's own network is down, so the tcp and http kinds then
   report faults that are this PC's.

@@ -960,14 +960,13 @@ test('it moves to a new session once atc takes a message for it', async () => {
 
   await ctx.runAt(configPath, '2026-11-17T08:02:00Z', [
     { key: 'a:22', line: 'no answer from a:22' },
+    { key: 'b:22', line: 'no answer from b:22' },
   ]);
 
   expect(ctx.atc.stored.map((message) => [message.session, message.text])).toStrictEqual([
-    [
-      's-next',
-      'stu-watch sends its messages here from now on, because the notify block of its config changed',
-    ],
+    ['s-next', 'the config of stu-watch now names this session for its messages'],
     ['s-next', 'FAULT tunnel:a:22: no answer from a:22'],
+    ['s-next', 'FAULT tunnel:b:22: no answer from b:22'],
   ]);
 });
 
@@ -987,7 +986,7 @@ test('it announces a new session once while the copy of its address cannot be sa
   await ctx.runAt(configPath, '2026-11-17T08:02:00Z', []);
 
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
-    'stu-watch sends its messages here from now on, because the notify block of its config changed',
+    'the config of stu-watch now names this session for its messages',
     expect.stringMatching(/^FAULT stu-watch\.config-copy:unsaved: /u),
   ]);
 });

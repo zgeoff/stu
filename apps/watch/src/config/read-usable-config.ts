@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Notifier, NotifierTable, SendOutcome, WatchConfig } from '@stu/model';
 import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
+import { match } from 'ts-pattern';
 import { createTimedNotifier } from '../create-timed-notifier.ts';
 import { formatErrorCode } from '../own-files/format-error-code.ts';
+import { sendUnsavedMessage } from '../own-files/send-unsaved-message.ts';
 import type { OwnCheck } from '../own-files/types.ts';
 import { formatConfigReason } from './format-config-reason.ts';
 import { readLastGoodConfig } from './read-last-good-config.ts';
@@ -59,43 +60,18 @@ export async function readUsableConfig(source: ConfigSource): Promise<UsableConf
 
 async function readConfigWithNotifier(source: ConfigSource): Promise<UsableConfig> {
   const config = await source.readConfig(source.configPath);
-
-  const notifier = createNotifier(source.notifiers, config.notify);
-
-  const lastGood = await readLastGoodConfig(source.configPath);
-
-  // The copy holds the only address known to work, so a new one replaces it once a message gets there.
-  if (lastGood !== null && !isDeepStrictEqual(lastGood.notify, config.notify)) {
-    const sent = await sendNotifyChange(source, notifier, config.notify);
-
-    if (sent.kind !== 'sent') {
-      return {
-        checks: config.checks,
-        statePath: config.statePath,
-        notifier: createNotifier(source.notifiers, lastGood.notify),
-        ownChecks: [
-          {
-            id: 'stu-watch.config',
-            fault: {
-              key: 'notify',
-              line: `the watcher cannot send through the changed notify block of its config (${sent.reason}), so it still sends here`,
-            },
-          },
-        ],
-      };
-    }
-  }
+  const route = await readRoute(source, config.notify);
 
   const copy = await toSettledResult(
-    writeLastGoodConfig(source.configPath, { notify: config.notify, statePath: config.statePath }),
+    writeLastGoodConfig(source.configPath, { notify: route.notify, statePath: config.statePath }),
   );
 
   return {
     checks: config.checks,
     statePath: config.statePath,
-    notifier,
+    notifier: createNotifier(source.notifiers, route.notify),
     ownChecks: [
-      { id: 'stu-watch.config', fault: null },
+      { id: 'stu-watch.config', fault: route.fault },
       {
         id: 'stu-watch.config-copy',
         fault:
@@ -110,6 +86,37 @@ async function readConfigWithNotifier(source: ConfigSource): Promise<UsableConfi
   };
 }
 
+interface Route {
+  readonly notify: WatchConfig['notify'];
+  readonly fault: OwnCheck['fault'];
+}
+
+// A changed notify block may name a session that atc refuses. The copy holds the last address that
+// worked, so the run keeps that one until a message gets through to the new one.
+async function readRoute(source: ConfigSource, notify: WatchConfig['notify']): Promise<Route> {
+  const notifier = createNotifier(source.notifiers, notify);
+
+  const lastGood = await readLastGoodConfig(source.configPath);
+
+  if (lastGood === null || isDeepStrictEqual(lastGood.notify, notify)) {
+    return { notify, fault: null };
+  }
+
+  const sent = await sendNotifyChange(source, notifier, notify);
+
+  return match(sent)
+    .returnType<Route>()
+    .with({ kind: 'sent' }, () => ({ notify, fault: null }))
+    .with({ kind: 'failed' }, { kind: 'rekey' }, (unsent) => ({
+      notify: lastGood.notify,
+      fault: {
+        key: 'notify',
+        line: `the watcher cannot send through the changed notify block of its config (${unsent.reason}), so it still sends here`,
+      },
+    }))
+    .exhaustive();
+}
+
 // No check runs without a notifier to tell stu what it found, so an unknown kind fails the config.
 function createNotifier(notifiers: NotifierTable, notify: WatchConfig['notify']): Notifier {
   const { kind, ...params } = notify;
@@ -122,8 +129,8 @@ function createNotifier(notifiers: NotifierTable, notify: WatchConfig['notify'])
   return makeNotifier(params);
 }
 
-// A hung atc may not take the time that the checks need.
-const NOTIFY_CHANGE_MS = 5000;
+// With a check that runs to its own timeout, this still leaves the run time to send.
+const NOTIFY_CHANGE_MS = 3000;
 
 function sendNotifyChange(
   source: ConfigSource,
@@ -138,12 +145,9 @@ function sendNotifyChange(
     clock: source.clock,
   });
 
-  const hash = createHash('sha256').update(JSON.stringify(notify)).digest('hex');
-
-  // The key stays the same for one block, so while the copy can't be saved, atc runs this once and
-  // not every minute.
-  return timed.send({
-    text: 'stu-watch sends its messages here from now on, because the notify block of its config changed',
-    idempotencyKey: `stu-watch:notify:${hash.slice(0, 32)}`,
-  });
+  return sendUnsavedMessage(
+    timed,
+    'the config of stu-watch now names this session for its messages',
+    JSON.stringify(notify),
+  );
 }
