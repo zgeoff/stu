@@ -380,11 +380,11 @@ test('it keeps an open fault its check cannot see, and sends its recovery once t
   await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
   await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, ctx.notifier);
 
-  const sentWhileUnseen = ctx.notifier.sent.length;
+  const sentWhileUnseen = ctx.notifier.sent.map((message) => message.text);
 
   await ctx.runAt('2026-11-17T08:02:00Z', checks, kinds, ctx.notifier);
 
-  expect(sentWhileUnseen).toBe(1);
+  expect(sentWhileUnseen).toStrictEqual(['FAULT sessions:s1: s1 is stuck']);
 
   expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
     'FAULT sessions:s1: s1 is stuck',

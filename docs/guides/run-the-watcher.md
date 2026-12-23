@@ -19,9 +19,9 @@ fault it finds. You need Bun at `~/.bun/bin/bun`, a running atc daemon, the atc 
    `http`, `session-dead`, `session-stuck`, `alerts-prometheus`, `alerts-axiom` and
    `quota-anthropic`. `session-dead` takes no params. Find the params of each other kind in the
    schema near the top of its `make-*-kind.ts` file in `adapters/`.
-4. For a `disk` that can go missing, such as an external drive, write its mount point in `paths` and
-   set `mustBeMounted` to `true`. Give it a check of its own, because a check that finds one disk
-   missing reads none of its others.
+4. For a `disk` that can go missing, such as an external drive, write its mount point in `paths`, as
+   `df` prints it, and set `mustBeMounted` to `true`. Give it a check of its own, because a check
+   that finds one disk missing reads none of its others.
 5. For `alerts-prometheus`, set `grafanaURL`, the uid of Grafana's Prometheus datasource, and the
    `op://` reference of a Grafana Viewer token.
 6. For `alerts-axiom`, set the `op://` reference of an Axiom token that can read the monitors and

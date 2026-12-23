@@ -86,7 +86,7 @@ body in a kind's thrown message.
 | Kind                | Reads                                                                 | Fault key                                                                         |
 | ------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `alerts-prometheus` | `ALERTS{alertstate="firing"}`, through Grafana's datasource proxy     | the alert's labels without `__name__` and `alertstate`, sorted, as `name="value"` |
-| `alerts-axiom`      | each monitor's recent notifications, from Axiom's API                 | the monitor's id                                                                  |
+| `alerts-axiom`      | each monitor's recent runs, from Axiom's API                          | the monitor's id                                                                  |
 | `quota-anthropic`   | each Claude slot's unified rate-limit headers, from a 1-token request | the slot's id in the config                                                       |
 
 `alerts-prometheus` drops what Alertmanager never sends on. It drops `Watchdog` and `InfoInhibitor`,
@@ -102,16 +102,13 @@ chart's default inhibit rules, where a missing label equals a missing label:
 These rules copy the observability stack's. When you change the stack's inhibit rules, make the same
 change here.
 
-`alerts-axiom` counts a monitor as firing while the newest notification in its history is `open`.
-When an `open` and a `closed` notification share the newest time, the monitor counts as firing.
-Axiom records notifications sent, not state changes, so the kind reads only `Threshold` and
-`AnomalyDetection` monitors that are enabled and send resolved notices. A monitor with no notifier
-sends no notification, so the kind reads the state of its newest run in place of one. When Axiom
-lists no run, or the newest run failed, the kind marks the monitor's fault as unseen and opens a
-second fault that says so. The kind asks for no history of any other monitor, because its newest
-notification can stay `open` after its condition ends. A monitor type the kind doesn't know makes it
-throw. A monitor open for longer than the kind's history window with no new notification reads as
-resolved.
+`alerts-axiom` counts a monitor as firing while its newest run left it `open`, and one open group is
+enough for a monitor that groups its results. The kind reads runs because Axiom's notifications
+leave out a change that no notifier was told of, so a monitor with no notifier would always look
+healthy. When a monitor's newest run failed, or it has no run within a few of its intervals, the
+kind marks its fault as unseen and opens a second fault that says so. The kind reads only enabled
+`Threshold` and `AnomalyDetection` monitors, because a disabled monitor stops running and the other
+types never resolve. A monitor type the kind doesn't know makes it throw.
 
 `alerts-axiom` reads the monitor list, then at most 4 histories at a time, so a run sends Axiom a
 small burst however many monitors it has. Each request has its own time limit, and the whole kind

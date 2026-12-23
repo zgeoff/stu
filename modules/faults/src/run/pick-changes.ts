@@ -1,5 +1,5 @@
 import type { Fault, Reported, UnseenFault } from '@stu/model';
-import { match } from 'ts-pattern';
+import { P, match } from 'ts-pattern';
 import { findOwn } from '../find-own.ts';
 import { getFaultPhase } from '../state/get-fault-phase.ts';
 import { moveFault } from '../state/move-fault.ts';
@@ -63,11 +63,16 @@ function pickRanChanges(
   for (const fault of ran.faults) {
     const key = `${ran.check}:${fault.key}`;
 
-    if ('isUnseen' in fault) {
-      unseen.add(key);
-    } else if (!seen.has(key)) {
-      seen.set(key, fault.line);
-    }
+    match(fault)
+      .with({ isUnseen: true }, () => {
+        unseen.add(key);
+      })
+      .with({ line: P.string }, (visible) => {
+        if (!seen.has(key)) {
+          seen.set(key, visible.line);
+        }
+      })
+      .exhaustive();
   }
 
   const cleared = Object.entries(reported.faults)

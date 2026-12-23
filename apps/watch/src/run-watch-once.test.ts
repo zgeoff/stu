@@ -267,7 +267,7 @@ test.each([
     routes: {
       '/v2/monitors': [
         Response.json([
-          { id: 'mon_b2', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+          { id: 'mon_b2', name: 'API errors', type: 'Threshold', intervalMinutes: 5 },
         ]),
       ],
       '/v2/monitors/mon_b2/history': ['hang' as const],

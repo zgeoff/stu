@@ -3,7 +3,6 @@ import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 import { canMonitorResolve } from './can-monitor-resolve.ts';
-import { findFiringSince } from './find-firing-since.ts';
 import { pickRunFaults } from './pick-run-faults.ts';
 
 export interface AxiomAlertsPorts {
@@ -25,8 +24,7 @@ const MONITOR = z.looseObject({
   name: z.string(),
   type: z.enum(['Threshold', 'MatchEvent', 'AnomalyDetection', 'NewValues']),
   disabled: z.boolean().optional(),
-  skipResolved: z.boolean().optional(),
-  notifierIds: z.array(z.string()).nullish(),
+  intervalMinutes: z.number().positive().optional(),
 });
 
 const MONITORS_ANSWER = z.array(MONITOR);
@@ -215,23 +213,22 @@ async function readMonitorFaults(
   return found.flat();
 }
 
-const NOTIFICATION = z.looseObject({
+const RUN = z.looseObject({
   timestamp: z.iso.datetime({ offset: true }),
-  state: z.enum(['open', 'closed']),
+  state: z.enum(['open', 'closed', 'error']),
+  run: z.looseObject({ runId: z.string() }),
 });
 
-const NOTIFICATIONS_ANSWER = z.array(NOTIFICATION);
+const RUNS_ANSWER = z.array(RUN);
 
-const RUNS_ANSWER = z.array(
-  z.looseObject({
-    timestamp: z.iso.datetime({ offset: true }),
-    state: z.enum(['open', 'closed', 'error']),
-  }),
-);
+// A monitor with no run in three of its intervals isn't looking. The hour leaves room for a run that
+// Axiom lists late, and the day for a monitor that gives no interval.
+const WINDOW_INTERVALS = 3;
+const MIN_WINDOW_MINUTES = 60;
+const DEFAULT_INTERVAL_MINUTES = 24 * 60;
 
-// A monitor still open from before the window would read as resolved, so the window is long.
-const HISTORY_WINDOW = Temporal.Duration.from({ hours: 30 * 24 });
-
+// The kind reads runs because Axiom's notifications leave out every change it told no notifier of,
+// so a monitor that fires with no notifier would look healthy.
 async function readFaultsOfMonitor(
   source: AxiomSource,
   monitor: z.output<typeof MONITOR>,
@@ -239,30 +236,20 @@ async function readFaultsOfMonitor(
 ): Promise<readonly (Fault | UnseenFault)[]> {
   const url = new URL(`${source.base}/v2/monitors/${encodeURIComponent(monitor.id)}/history`);
 
-  url.searchParams.set('startTime', now.subtract(HISTORY_WINDOW).toString());
+  const windowMinutes = Math.max(
+    MIN_WINDOW_MINUTES,
+    WINDOW_INTERVALS * (monitor.intervalMinutes ?? DEFAULT_INTERVAL_MINUTES),
+  );
+
+  url.searchParams.set('startTime', now.subtract({ minutes: windowMinutes }).toString());
   url.searchParams.set('endTime', now.toString());
+  url.searchParams.set('kind', 'run');
 
-  const what = `history of ${monitor.id}`;
+  const items = await readAxiomAnswer(source, {
+    url,
+    what: `history of ${monitor.id}`,
+    schema: RUNS_ANSWER,
+  });
 
-  // Without a notifier Axiom sends no notification to list, so the kind reads the monitor's runs.
-  if ((monitor.notifierIds ?? []).length === 0) {
-    url.searchParams.set('kind', 'run');
-
-    const runs = await readAxiomAnswer(source, { url, what, schema: RUNS_ANSWER });
-
-    return pickRunFaults(monitor, runs);
-  }
-
-  const notifications = await readAxiomAnswer(source, { url, what, schema: NOTIFICATIONS_ANSWER });
-
-  const firingSince = findFiringSince(notifications);
-
-  return firingSince === null
-    ? []
-    : [
-        {
-          key: monitor.id,
-          line: `Axiom monitor ${JSON.stringify(monitor.name)} triggered at ${firingSince}`,
-        },
-      ];
+  return pickRunFaults(monitor, items);
 }
