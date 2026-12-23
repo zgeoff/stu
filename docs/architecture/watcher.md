@@ -82,7 +82,7 @@ body in a kind's thrown message.
 | Kind                | Reads                                                                 | Fault key                                                                         |
 | ------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `alerts-prometheus` | `ALERTS{alertstate="firing"}`, through Grafana's datasource proxy     | the alert's labels without `__name__` and `alertstate`, sorted, as `name="value"` |
-| `alerts-axiom`      | each monitor's recent runs, from Axiom's API                          | the monitor's id                                                                  |
+| `alerts-axiom`      | each monitor's recent runs, from Axiom's API                          | the monitor's id, and `<id>:unseen` when the kind can't see it                    |
 | `quota-anthropic`   | each Claude slot's unified rate-limit headers, from a 1-token request | the slot's id in the config                                                       |
 
 `alerts-prometheus` drops what Alertmanager never sends on. It drops `Watchdog` and `InfoInhibitor`,
