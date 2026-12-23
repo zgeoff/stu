@@ -143,27 +143,29 @@ the next run's resend settles it, as the next section describes.
 
 ## The watcher's own files
 
-A run needs its config to know whom to tell, and its reported file to know what it has told. Each of
-the two has a check of its own, under an id that starts with `stu-watch.`, which no config can hold.
+A run needs its config to know whom to tell, and its reported file to know what it has told. Each
+file has a check of its own, under an id that starts with `stu-watch.`, which no config can hold.
 
 Each config that loads leaves a copy of its `notify` block and `statePath` beside it, in a file that
-ends in `.last-good`. When the config doesn't load, or its `notify` block fits no notifier, the run
-reaches stu through that copy, sends what it still owes, and opens one fault. It runs no other
-check, and clears no fault, because it can't know which checks the config still holds. The copy
-leaves out the checks, because a check's params can hold a token. The message leaves out the JSON
-parser's own text and each unknown key, because either one can quote a token.
+ends in `.last-good`, and a copy that can't be saved is a fault too. When the config doesn't load,
+or its `notify` block fits no notifier, the run reaches stu through that copy, sends what it still
+owes, and opens one fault. It runs none of the config's checks, and clears no other check's fault,
+because it can't know which checks the config still holds. The copy leaves out the checks, because a
+check's params can hold a token. The message leaves out the JSON parser's own text and each unknown
+key, because either one can quote a token.
 
-When the reported file holds damaged text, the run keeps a copy of it whose name ends in `.damaged`,
-and starts again from an empty one. stu then hears again about each fault that is still open, and
-never hears of a recovery that came before that run, so the message says both.
+When the reported file holds damaged text, the run keeps a copy of it whose name ends in `.damaged`
+when it can, and starts again from an empty one. stu then hears again about each fault that is still
+open, and never hears of a recovery that came before that run, so the message says both.
 
 When the reported file can't be read for another reason, such as its permissions, the run changes
 nothing and runs no check, because the file may be whole. When the file can't be saved, such as on a
 full disk, no send key can be stored, and a new fault would reach stu again on every run, so the run
-sends no new fault. In both cases the run sends stu one message, under a key made from the message
-and the last state it saved. Both stay the same until a save works, so atc runs the message once
-while it remembers the key. No recovery follows, because the watcher has nowhere to remember that it
-sent the message.
+sends no new fault. In both cases the run sends stu one message, under a key that stays the same
+while the failure lasts, so atc runs the message once while it remembers the key. The key of a
+failed save changes with each state saved, so a later full disk reaches stu again. The key of a
+failed read can't, so a second one soon after the first stays silent. No recovery follows, because
+the watcher has nowhere to remember that it sent the message.
 
 ## Sending each change once
 
@@ -229,9 +231,9 @@ error when the pinned `@atcx/client` and `@atcx/contract` versions rise.
 
 ## Limits
 
-- Nothing watches the watcher. A stopped timer is silent, and so is a run that never starts, such as
-  one whose `bun` is missing.
+- Nothing watches the watcher. A stopped timer is silent.
 - A config that has never loaded has no copy to reach stu through, so only the service's journal
-  shows its mistake. A `session` that atc doesn't know loads, and shows only there too.
+  shows its mistake. A `session` that atc doesn't know still loads, and that mistake also shows only
+  in the journal.
 - A probe from this PC fails when the PC's own network is down, so the tcp and http kinds then
   report faults that are this PC's.

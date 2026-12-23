@@ -33,7 +33,7 @@ stu-watch.config.json
 *.last-good.tmp
 stu-watch.reported.json
 stu-watch.reported.json.*.tmp
-*.json.damaged
+*.damaged
 
 # each verify run's state and evidence
 .wringer/
