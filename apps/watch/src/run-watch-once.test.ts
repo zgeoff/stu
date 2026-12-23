@@ -108,7 +108,7 @@ test('it sends one recovery after a restart when the fault cleared while the wat
     { key: 'a:22', line: 'no answer from a:22' },
   ]);
 
-  await ctx.runAt(configPath, '2026-11-17T09:30:00Z', []);
+  await ctx.runAt(configPath, '2026-11-17T08:30:00Z', []);
 
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
     'FAULT tunnel:a:22: no answer from a:22',
@@ -992,5 +992,37 @@ test('it announces a new session once while the copy of its address cannot be sa
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
     'the config of stu-watch now names this session for its messages',
     expect.stringMatching(/^FAULT stu-watch\.config-copy:unsaved: /u),
+  ]);
+});
+
+test('it keeps the faults of the checks it cannot run in the summary while the config does not load', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', [
+    { key: 'a:22', line: 'no answer from a:22' },
+  ]);
+
+  await writeFile(configPath, '{');
+
+  const runAt = (at: string, socketPath: string) =>
+    ctx.run({
+      configPath,
+      kinds: {},
+      at: Temporal.Instant.from(at),
+      clock: createFakeClock({ startMs: Temporal.Instant.from(at).epochMilliseconds }),
+      notifiers: ctx.buildAtcNotifiers(socketPath),
+    });
+
+  await runAt('2026-11-17T08:01:00Z', join(ctx.folder, 'no-daemon.sock'));
+  await runAt('2026-11-17T09:01:00Z', ctx.atc.socketPath);
+
+  expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
+    'FAULT tunnel:a:22: no answer from a:22',
+    [
+      'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault not listed here has cleared. Broken now:',
+      '- tunnel:a:22 (failing since 2026-11-17T08:00:00.000Z): no answer from a:22',
+      '- stu-watch.config:unreadable (failing since 2026-11-17T08:01:00.000Z): the watcher cannot load its config, so no check runs until it is fixed: it is not valid JSON',
+    ].join('\n'),
   ]);
 });

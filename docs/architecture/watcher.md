@@ -2,10 +2,11 @@
 
 The watcher tells stu when something of the owner's breaks, and again when it recovers. stu gets one
 message when a fault opens and one when it clears, unless the watcher resends a message after atc
-has forgotten its key, as [Sending each change once](#sending-each-change-once) says. stu gets no
-message when nothing changed. The watcher remembers what stu has heard in one JSON file, the
-reported file, so a restart repeats no message that the watcher knows stu got. Each message that the
-systemd service sends reaches stu through atc as a message from a local program named `stu-watch`.
+has forgotten its key, as [Sending each change once](#sending-each-change-once) says, or sends one
+summary in their place, as [After a long silence](#after-a-long-silence) says. stu gets no message
+when nothing changed. The watcher remembers what stu has heard in one JSON file, the reported file,
+so a restart repeats no message that the watcher knows stu got. Each message that the systemd
+service sends reaches stu through atc as a message from a local program named `stu-watch`.
 
 [The overview](./overview.md) shows where the watcher runs and what it talks to.
 
@@ -137,11 +138,23 @@ message, an open fault owes nothing, and a clearing fault owes stu its recovery.
 takes moves the fault on, and a send that fails leaves the fault owing it, so the next run sends it
 again.
 
-A run first resends what earlier runs still owe, then decides what changed. A fault that still owes
-a send after that resend is left as it is. So a fault whose open stu may not have yet keeps owing
-the open, even when it clears: the open may have reached stu with its reply lost, and a recovery for
-an open stu never got would confuse it. Once atc takes the open, the recovery follows. A fault that
-comes back after its recovery was sent opens again, with a new open time.
+Outside a long silence, a run first resends what earlier runs still owe, then decides what changed.
+A fault that still owes a send after that resend is left as it is. So a fault whose open stu may not
+have yet keeps owing the open, even when it clears: the open may have reached stu with its reply
+lost, and a recovery for an open stu never got would confuse it. Once atc takes the open, the
+recovery follows. A fault that comes back after its recovery was sent opens again, with a new open
+time.
+
+## After a long silence
+
+When stu may have missed messages for an hour or more, a run sends one summary in place of every
+message owed. The summary lists each fault that is open now, and says that every other fault has
+cleared. A fault that came and went in the silence gets no message of its own.
+
+A silence starts at the first send that fails, and ends when atc takes a message. The reported file
+holds its start and the summary's send key, so the summary stays owed until atc takes it, even when
+every fault has cleared. A check that last ran an hour ago or more and is a few minutes late starts
+a silence too. That silence sends its summary only when a fault opened or cleared since.
 
 Every send key a fault owes is in the file before its first try, and the run saves the file again
 after each send that atc takes. A run killed between a send and its save leaves the send owed, and
@@ -181,9 +194,9 @@ the watcher has nowhere to remember that it sent the message.
 ## Sending each change once
 
 Every owed send carries an idempotency key, made from the fault key, the kind of send and the time
-the fault opened. The engine stores the key in the reported file before the first try. atc runs a
-key once and answers a repeat with the first send's message, so a resend of a message that reached
-stu adds nothing.
+the fault opened, or for a summary from the time of the run that first owed it. The engine stores
+the key in the reported file before the first try. atc runs a key once and answers a repeat with the
+first send's message, so a resend of a message that reached stu adds nothing.
 
 atc refuses to run a key again in these cases:
 
