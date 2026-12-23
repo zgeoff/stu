@@ -36,7 +36,7 @@
       "@zgeoff/oxlint-config": "0.16.21",
       "@zgeoff/rig": "0.3.21",
       "@zgeoff/std": "0.8.4",
-      "@zgeoff/testing": "0.5.8",
+      "@zgeoff/testing": "0.5.13",
       "knip": "6.44.2",
       "lefthook": "2.2.2",
       "oxfmt": "0.77.0",
