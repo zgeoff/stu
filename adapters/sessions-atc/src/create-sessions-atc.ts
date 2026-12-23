@@ -15,6 +15,17 @@ const LISTED_SESSION_SCHEMA = z.object({
 const SESSION_LIST_SCHEMA = z.object({ sessions: z.array(LISTED_SESSION_SCHEMA) });
 const SESSION_GET_SCHEMA = z.object({ lastActivityAt: z.number() });
 
+// The events that record what came to the session from outside. Every other event is its own work.
+const ARRIVAL_KINDS = new Set([
+  'message-queued',
+  'message-delivered',
+  'notice-queued',
+  'notice-delivered',
+]);
+
+const EVENT_SCHEMA = z.object({ at: z.number(), kind: z.string() });
+const EVENTS_PAGE_SCHEMA = z.object({ events: z.array(EVENT_SCHEMA) });
+
 export function createSessionsAtc(atc: AtcReader): SessionsPort {
   return {
     listSessions: async () => {
@@ -41,6 +52,16 @@ export function createSessionsAtc(atc: AtcReader): SessionsPort {
           };
         }),
       );
+    },
+    readArrivalTimes: async (sessionID) => {
+      // with no cursor, atc answers with the session's newest events
+      const answer = await atc.read((procedures) =>
+        procedures.events.read({ session: sessionID, waitMs: 0 }),
+      );
+
+      return EVENTS_PAGE_SCHEMA.parse(parseAnswerBody('/events/read', answer))
+        .events.filter((event) => ARRIVAL_KINDS.has(event.kind))
+        .map((event) => event.at);
     },
   };
 }

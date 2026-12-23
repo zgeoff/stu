@@ -42,6 +42,21 @@ test('it throws for a path that does not exist', async () => {
   ).rejects.toThrow();
 });
 
+test('it throws for a folder with nothing mounted on it when its path must be mounted', async () => {
+  const ctx = await setupTest();
+
+  const faults = ctx.kind({ paths: [ctx.folder], maxUsedPct: 90, mustBeMounted: true });
+
+  await expect(faults).rejects.toThrow(`${ctx.folder} is not a mount point`);
+});
+
+test('it reads a path that must be mounted and is', async () => {
+  const ctx = await setupTest();
+  const faults = await ctx.kind({ paths: ['/'], maxUsedPct: 100, mustBeMounted: true });
+
+  expect(faults).toStrictEqual([]);
+});
+
 test('it throws an unrecognized_keys issue that names an unknown param', async () => {
   const ctx = await setupTest();
 

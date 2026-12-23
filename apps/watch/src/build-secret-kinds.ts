@@ -44,10 +44,13 @@ function makeSecretKind(
       },
     );
 
-    return faults.map((fault) => ({
-      key: toMaskedText(fault.key, masks),
-      line: toMaskedText(fault.line, masks),
-    }));
+    return faults.map((fault) => {
+      const key = toMaskedText(fault.key, masks);
+
+      return 'isUnseen' in fault
+        ? { key, isUnseen: fault.isUnseen }
+        : { key, line: toMaskedText(fault.line, masks) };
+    });
   };
 }
 

@@ -8,6 +8,10 @@ const DISK_PARAMS = z.strictObject({
 
   // a fault above this share of a filesystem in use
   maxUsedPct: z.number().min(0).max(100),
+
+  // true: each path is a mount point, and the check cannot run while one has nothing mounted on it.
+  // df answers for the filesystem above such a folder, which would read as a full disk's recovery.
+  mustBeMounted: z.boolean().optional(),
 });
 
 export function makeDiskKind(host: HostPort): Kind {
@@ -23,6 +27,10 @@ export function makeDiskKind(host: HostPort): Kind {
 
       // df prints one line for each path it is given, or fails
       invariant(disk !== undefined, `df gave no line for ${path}`);
+
+      if (limits.mustBeMounted === true && disk.mountPoint !== path) {
+        throw new Error(`${path} is not a mount point: its filesystem is ${disk.mountPoint}`);
+      }
 
       return disk.usedPct > limits.maxUsedPct
         ? [

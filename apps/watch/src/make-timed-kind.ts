@@ -1,4 +1,4 @@
-import type { Fault, Kind } from '@stu/model';
+import type { Kind } from '@stu/model';
 import type { Clock } from '@zgeoff/std';
 
 // The kind's own work keeps running past the timeout; the program exits at the end of the run,
@@ -19,7 +19,7 @@ async function rejectAfter(
   timeoutMs: number,
   signal: AbortSignal,
   clock: Pick<Clock, 'sleep'>,
-): Promise<readonly Fault[]> {
+): Promise<never> {
   await clock.sleep(timeoutMs, signal);
 
   // The sleep resolves when the signal aborts, which happens once the race is over, so a loser

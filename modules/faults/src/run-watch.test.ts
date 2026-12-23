@@ -365,6 +365,42 @@ test('it runs a check with everyMin 15 again when its last run is later than now
   });
 });
 
+test('it keeps an open fault its check cannot see, and sends its recovery once the check sees it gone', async () => {
+  const ctx = setupTest();
+  const checks = [{ id: 'sessions', kind: 'stuck' }];
+
+  const kinds = {
+    stuck: makeStubKind([
+      [{ key: 's1', line: 's1 is stuck' }],
+      [{ key: 's1', isUnseen: true }],
+      [],
+    ]),
+  };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, ctx.notifier);
+
+  const sentWhileUnseen = ctx.notifier.sent.length;
+
+  await ctx.runAt('2026-11-17T08:02:00Z', checks, kinds, ctx.notifier);
+
+  expect(sentWhileUnseen).toBe(1);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT sessions:s1: s1 is stuck',
+    'RECOVERED sessions:s1 (failing since 2026-11-17T08:00:00.000Z): s1 is stuck',
+  ]);
+});
+
+test('it opens nothing for a fault its check cannot see', async () => {
+  const ctx = setupTest();
+  const kinds = { stuck: makeStubKind([[{ key: 's1', isUnseen: true }]]) };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', [{ id: 'sessions', kind: 'stuck' }], kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent).toStrictEqual([]);
+});
+
 test('it clears no fault of a check that was not due', async () => {
   const ctx = setupTest();
   const checks = [{ id: 'disk-main', kind: 'disk', everyMin: 15 }];

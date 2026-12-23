@@ -1,9 +1,10 @@
-import type { Fault, FetchHTTP, Kind } from '@stu/model';
+import type { Fault, FetchHTTP, Kind, UnseenFault } from '@stu/model';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import { z } from 'zod';
 import { canMonitorResolve } from './can-monitor-resolve.ts';
 import { findFiringSince } from './find-firing-since.ts';
+import { pickRunFaults } from './pick-run-faults.ts';
 
 export interface AxiomAlertsPorts {
   readonly fetch: FetchHTTP;
@@ -22,9 +23,10 @@ const AXIOM_PARAMS = z.strictObject({
 const MONITOR = z.looseObject({
   id: z.string().min(1),
   name: z.string(),
-  type: z.enum(['Threshold', 'MatchEvent', 'AnomalyDetection']),
+  type: z.enum(['Threshold', 'MatchEvent', 'AnomalyDetection', 'NewValues']),
   disabled: z.boolean().optional(),
   skipResolved: z.boolean().optional(),
+  notifierIds: z.array(z.string()).nullish(),
 });
 
 const MONITORS_ANSWER = z.array(MONITOR);
@@ -188,8 +190,8 @@ async function readMonitorFaults(
   source: AxiomSource,
   monitors: readonly z.output<typeof MONITOR>[],
   now: Temporal.Instant,
-): Promise<Fault[]> {
-  const found: (Fault | null)[] = [];
+): Promise<(Fault | UnseenFault)[]> {
+  const found: (readonly (Fault | UnseenFault)[])[] = [];
   const queue = monitors.entries();
   let hasFailed = false;
 
@@ -200,7 +202,7 @@ async function readMonitorFaults(
       }
 
       try {
-        found[index] = await readMonitorFault(source, monitor, now);
+        found[index] = await readFaultsOfMonitor(source, monitor, now);
       } catch (error) {
         hasFailed = true;
         throw error;
@@ -210,7 +212,7 @@ async function readMonitorFaults(
 
   await Promise.all(Array.from({ length: HISTORY_READS_AT_ONCE }, readQueue));
 
-  return found.filter((fault) => fault !== null);
+  return found.flat();
 }
 
 const NOTIFICATION = z.looseObject({
@@ -218,33 +220,49 @@ const NOTIFICATION = z.looseObject({
   state: z.enum(['open', 'closed']),
 });
 
-const HISTORY_ANSWER = z.array(NOTIFICATION);
+const NOTIFICATIONS_ANSWER = z.array(NOTIFICATION);
+
+const RUNS_ANSWER = z.array(
+  z.looseObject({
+    timestamp: z.iso.datetime({ offset: true }),
+    state: z.enum(['open', 'closed', 'error']),
+  }),
+);
 
 // A monitor still open from before the window would read as resolved, so the window is long.
 const HISTORY_WINDOW = Temporal.Duration.from({ hours: 30 * 24 });
 
-async function readMonitorFault(
+async function readFaultsOfMonitor(
   source: AxiomSource,
   monitor: z.output<typeof MONITOR>,
   now: Temporal.Instant,
-): Promise<Fault | null> {
+): Promise<readonly (Fault | UnseenFault)[]> {
   const url = new URL(`${source.base}/v2/monitors/${encodeURIComponent(monitor.id)}/history`);
 
   url.searchParams.set('startTime', now.subtract(HISTORY_WINDOW).toString());
   url.searchParams.set('endTime', now.toString());
 
-  const history = await readAxiomAnswer(source, {
-    url,
-    what: `history of ${monitor.id}`,
-    schema: HISTORY_ANSWER,
-  });
+  const what = `history of ${monitor.id}`;
 
-  const firingSince = findFiringSince(history);
+  // Without a notifier Axiom sends no notification to list, so the kind reads the monitor's runs.
+  if ((monitor.notifierIds ?? []).length === 0) {
+    url.searchParams.set('kind', 'run');
+
+    const runs = await readAxiomAnswer(source, { url, what, schema: RUNS_ANSWER });
+
+    return pickRunFaults(monitor, runs);
+  }
+
+  const notifications = await readAxiomAnswer(source, { url, what, schema: NOTIFICATIONS_ANSWER });
+
+  const firingSince = findFiringSince(notifications);
 
   return firingSince === null
-    ? null
-    : {
-        key: monitor.id,
-        line: `Axiom monitor ${JSON.stringify(monitor.name)} triggered at ${firingSince}`,
-      };
+    ? []
+    : [
+        {
+          key: monitor.id,
+          line: `Axiom monitor ${JSON.stringify(monitor.name)} triggered at ${firingSince}`,
+        },
+      ];
 }

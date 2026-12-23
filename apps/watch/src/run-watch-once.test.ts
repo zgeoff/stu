@@ -265,7 +265,11 @@ test.each([
     what: 'history of mon_b2',
     hungPath: '/v2/monitors/mon_b2/history',
     routes: {
-      '/v2/monitors': [Response.json([{ id: 'mon_b2', name: 'API errors', type: 'Threshold' }])],
+      '/v2/monitors': [
+        Response.json([
+          { id: 'mon_b2', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+        ]),
+      ],
       '/v2/monitors/mon_b2/history': ['hang' as const],
     },
   },

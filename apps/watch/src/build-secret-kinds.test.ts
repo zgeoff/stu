@@ -37,6 +37,19 @@ test('it gives the kind every op:// reference read, in a nested object and insid
   ]);
 });
 
+test('it masks a read value in the key of a fault the kind cannot see', async () => {
+  const stub = buildStubSecrets({ 'op://vault-test/item-a/credential': 'test-secret-a' });
+
+  const kinds = buildSecretKinds(
+    { stuck: makeStubKind([[{ key: 'test-secret-a', isUnseen: true }]]) },
+    stub.secrets,
+  );
+
+  const faults = await kinds['stuck']?.({ token: 'op://vault-test/item-a/credential' });
+
+  expect(faults).toStrictEqual([{ key: '[secret at token]', isUnseen: true }]);
+});
+
 test('it reads a reference that two kinds share once', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/credential': 'test-secret-a' });
 

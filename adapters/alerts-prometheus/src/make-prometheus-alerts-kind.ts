@@ -24,6 +24,11 @@ export function makePrometheusAlertsKind(ports: PrometheusAlertsPorts): Kind {
 
     const firing = await readFiringAlerts(ports, grafana);
 
+    // Watchdog always fires, so without it the rules aren't running and no alert's absence counts.
+    if (!firing.some((labels) => labels['alertname'] === 'Watchdog')) {
+      throw new Error('prometheus has no firing Watchdog alert, so its rules may not be running');
+    }
+
     return pickSentAlerts(firing).map((labels) => buildAlertFault(labels));
   };
 }

@@ -53,8 +53,12 @@ test('it sends stu one open while a monitor triggers and one recovery once it re
 
   const axiom = buildStubFetch({
     '/v2/monitors': [
-      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold', labelIds: [] }]),
-      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold', labelIds: [] }]),
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+      ]),
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+      ]),
     ],
     '/v2/monitors/mon_a1/history': [
       Response.json([
@@ -101,7 +105,11 @@ test('it asks for the last 30 days of history with the token', async () => {
   const ctx = setupTest();
 
   const axiom = buildStubFetch({
-    '/v2/monitors': [Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }])],
+    '/v2/monitors': [
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+      ]),
+    ],
     '/v2/monitors/mon_a1/history': [Response.json([])],
   });
 
@@ -120,6 +128,59 @@ test('it asks for the last 30 days of history with the token', async () => {
       '/v2/monitors/mon_a1/history?startTime=2026-10-18T08%3A00%3A00Z&endTime=2026-11-17T08%3A00%3A00Z',
       'Bearer xaat-test-token',
     ],
+  ]);
+});
+
+test('it reads the runs of a monitor with no notifier, and sends stu its fault and its recovery', async () => {
+  const ctx = setupTest();
+  const monitor = { id: 'mon_b2', name: 'Queue depth', type: 'Threshold', notifierIds: [] };
+
+  const axiom = buildStubFetch({
+    '/v2/monitors': [Response.json([monitor]), Response.json([monitor])],
+    '/v2/monitors/mon_b2/history': [
+      Response.json([{ kind: 'run', state: 'open', timestamp: '2026-11-17T07:59:00Z' }]),
+      Response.json([{ kind: 'run', state: 'closed', timestamp: '2026-11-17T08:04:00Z' }]),
+    ],
+  });
+
+  await ctx.runAt('2026-11-17T08:00:00Z', axiom.fetch);
+  await ctx.runAt('2026-11-17T08:05:00Z', axiom.fetch);
+
+  expect(axiom.requests[1]?.target).toBe(
+    '/v2/monitors/mon_b2/history?startTime=2026-10-18T08%3A00%3A00Z&endTime=2026-11-17T08%3A00%3A00Z&kind=run',
+  );
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT axiom:mon_b2: Axiom monitor "Queue depth", which has no notifier, is firing as of 2026-11-17T07:59:00Z',
+    'RECOVERED axiom:mon_b2 (failing since 2026-11-17T08:00:00.000Z): Axiom monitor "Queue depth", which has no notifier, is firing as of 2026-11-17T07:59:00Z',
+  ]);
+});
+
+test('it sends no recovery and says once that it cannot see a firing monitor that loses its notifier and its runs', async () => {
+  const ctx = setupTest();
+
+  const axiom = buildStubFetch({
+    '/v2/monitors': [
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+      ]),
+      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }]),
+      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }]),
+    ],
+    '/v2/monitors/mon_a1/history': [
+      Response.json([{ state: 'open', timestamp: '2026-11-17T07:58:00Z' }]),
+      Response.json([]),
+      Response.json([]),
+    ],
+  });
+
+  await ctx.runAt('2026-11-17T08:00:00Z', axiom.fetch);
+  await ctx.runAt('2026-11-17T08:05:00Z', axiom.fetch);
+  await ctx.runAt('2026-11-17T08:10:00Z', axiom.fetch);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT axiom:mon_a1: Axiom monitor "API errors" triggered at 2026-11-17T07:58:00Z',
+    'FAULT axiom:mon_a1:unseen: cannot see whether Axiom monitor "API errors" is firing: it has no notifier, and Axiom lists no run of it',
   ]);
 });
 
@@ -168,8 +229,12 @@ test('it sends no recovery and names only the status and monitor when one histor
 
   const axiom = buildStubFetch({
     '/v2/monitors': [
-      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }]),
-      Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }]),
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+      ]),
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+      ]),
     ],
     '/v2/monitors/mon_a1/history': [
       Response.json([{ state: 'open', timestamp: '2026-11-17T07:58:00Z' }]),
@@ -209,7 +274,9 @@ test('it reads ten histories that each wait until four are in flight, never more
 
   const heldFetch: FetchHTTP = async (url) => {
     if (url.pathname === '/v2/monitors') {
-      return Response.json(ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold' })));
+      return Response.json(
+        ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold', notifierIds: ['ntf_1'] })),
+      );
     }
 
     inFlight.now += 1;
@@ -247,7 +314,9 @@ test('it throws naming a monitor at its 10-second limit when twenty histories ha
 
   const axiom = buildStubFetch({
     '/v2/monitors': [
-      Response.json(ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold' }))),
+      Response.json(
+        ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold', notifierIds: ['ntf_1'] })),
+      ),
     ],
     ...Object.fromEntries(ids.map((id) => [`/v2/monitors/${id}/history`, ['hang' as const]])),
   });
@@ -291,7 +360,9 @@ test('it throws naming a monitor at its 25-second deadline when each history ans
 
   const slowFetch: FetchHTTP = async (url, init) => {
     if (url.pathname === '/v2/monitors') {
-      return Response.json(ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold' })));
+      return Response.json(
+        ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold', notifierIds: ['ntf_1'] })),
+      );
     }
 
     await ctx.timers.sleep(9000, init.signal ?? undefined);
@@ -344,7 +415,9 @@ test('it starts no history read after one fails', async () => {
 
   const heldFetch: FetchHTTP = async (url) => {
     if (url.pathname === '/v2/monitors') {
-      return Response.json(ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold' })));
+      return Response.json(
+        ids.map((id) => ({ id, name: `Errors ${id}`, type: 'Threshold', notifierIds: ['ntf_1'] })),
+      );
     }
 
     asked.push(url.pathname);
@@ -436,7 +509,11 @@ test('it leaves no sleep running and no signal aborted once the monitors answer'
   const signals: (AbortSignal | null | undefined)[] = [];
 
   const axiom = buildStubFetch({
-    '/v2/monitors': [Response.json([{ id: 'mon_a1', name: 'API errors', type: 'Threshold' }])],
+    '/v2/monitors': [
+      Response.json([
+        { id: 'mon_a1', name: 'API errors', type: 'Threshold', notifierIds: ['ntf_1'] },
+      ]),
+    ],
     '/v2/monitors/mon_a1/history': [Response.json([])],
   });
 

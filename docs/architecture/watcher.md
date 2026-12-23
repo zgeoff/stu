@@ -29,6 +29,14 @@ The send window leaves the run time to save what it found when atc hangs. No sen
 run is past its send window, and the run cuts a send still running a little after the window closes.
 A send that the run skips or cuts stays owed for the next run.
 
+A kind that can look, but can't see one of its faults, marks that key as unseen. The fault stays
+open when it is open, and nothing opens when it isn't, so a gap in what a kind sees never reads as a
+recovery. `session-stuck` marks a working session whose newest activity is a message to it, because
+atc counts the message as activity and a hung session then looks like a busy one.
+
+`df` answers for the filesystem above a folder that has nothing mounted on it, so a full disk that
+goes missing would read as recovered. A `disk` check with `mustBeMounted` throws in that case.
+
 A check with `everyMin` runs when that many minutes have passed since its last run, less a few
 seconds of slack, so a timer that fires a little early still runs it. A last run later than now also
 makes the check due, so one run with the clock ahead can't hold the check back. A run that throws
@@ -82,8 +90,10 @@ body in a kind's thrown message.
 | `quota-anthropic`   | each Claude slot's unified rate-limit headers, from a 1-token request | the slot's id in the config                                                       |
 
 `alerts-prometheus` drops what Alertmanager never sends on. It drops `Watchdog` and `InfoInhibitor`,
-which Alertmanager routes to its null receiver. It also applies the chart's default inhibit rules,
-where a missing label equals a missing label:
+which Alertmanager routes to its null receiver. `Watchdog` always fires while Prometheus evaluates
+its rules, so the kind throws on an answer without it: no alert's absence counts as a recovery then.
+The kind needs a `Watchdog` alert in the rules of the Prometheus it reads. It also applies the
+chart's default inhibit rules, where a missing label equals a missing label:
 
 - a `critical` alert silences a `warning` or `info` alert with the same `namespace` and `alertname`;
 - a `warning` alert silences an `info` alert with the same `namespace` and `alertname`;
@@ -95,10 +105,13 @@ change here.
 `alerts-axiom` counts a monitor as firing while the newest notification in its history is `open`.
 When an `open` and a `closed` notification share the newest time, the monitor counts as firing.
 Axiom records notifications sent, not state changes, so the kind reads only `Threshold` and
-`AnomalyDetection` monitors that are enabled and send resolved notices. The kind asks for no history
-of any other monitor, because its newest notification can stay `open` after its condition ends. A
-monitor type the kind doesn't know makes it throw. A monitor open for longer than the kind's history
-window with no new notification reads as resolved.
+`AnomalyDetection` monitors that are enabled and send resolved notices. A monitor with no notifier
+sends no notification, so the kind reads the state of its newest run in place of one. When Axiom
+lists no run, or the newest run failed, the kind marks the monitor's fault as unseen and opens a
+second fault that says so. The kind asks for no history of any other monitor, because its newest
+notification can stay `open` after its condition ends. A monitor type the kind doesn't know makes it
+throw. A monitor open for longer than the kind's history window with no new notification reads as
+resolved.
 
 `alerts-axiom` reads the monitor list, then at most 4 histories at a time, so a run sends Axiom a
 small burst however many monitors it has. Each request has its own time limit, and the whole kind
