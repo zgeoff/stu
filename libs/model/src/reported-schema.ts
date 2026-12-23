@@ -26,6 +26,10 @@ export const REPORTED_SCHEMA = z.object({
 
   // check id → ISO time of its last run
   lastRun: z.record(z.string(), z.iso.datetime()),
+
+  // Present while atc takes no message, with the ISO time that began. The send key is the summary's,
+  // and null until the silence is long enough to owe stu one.
+  silence: z.object({ since: z.iso.datetime(), sendKey: z.string().min(1).nullable() }).optional(),
 });
 
 export type Reported = z.output<typeof REPORTED_SCHEMA>;

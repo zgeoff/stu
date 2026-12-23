@@ -546,3 +546,255 @@ test('it resends an owed recovery before it opens the fault that came back, unde
   expect(recoveryResend).toStrictEqual(recovery);
   expect(reopen?.idempotencyKey).not.toBe(open?.idempotencyKey);
 });
+
+test('it sends one summary of what is broken now after days of failed sends', async () => {
+  const ctx = setupTest();
+
+  const notifier = buildStubNotifier([
+    { kind: 'failed', reason: 'no_such_session' },
+    { kind: 'failed', reason: 'no_such_session' },
+    { kind: 'failed', reason: 'no_such_session' },
+    { kind: 'failed', reason: 'no_such_session' },
+    { kind: 'sent' },
+  ]);
+
+  const disk = { key: '/home', line: '/home is 95% full' };
+  const checks = [{ id: 'pc', kind: 'pc' }];
+
+  const kinds = {
+    pc: makeStubKind([
+      [disk, { key: 's1', line: 's1 is dead' }],
+      [disk, { key: 's2', line: 's2 is dead' }],
+      [disk],
+      [disk],
+      [disk, { key: 's3', line: 's3 is dead' }],
+    ]),
+  };
+
+  await ctx.runAt('2026-11-01T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-03T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-05T08:00:00Z', checks, kinds, notifier);
+
+  const failedSends = notifier.sent.length;
+
+  await ctx.runAt('2026-11-05T08:01:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-05T08:02:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.slice(failedSends).map((message) => message.text)).toStrictEqual([
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-01T08:00:00.000Z. Every fault not listed here has cleared. Broken now:\n- pc:/home (failing since 2026-11-01T08:00:00.000Z): /home is 95% full',
+    'FAULT pc:s3: s3 is dead',
+  ]);
+
+  expect(ctx.file.state.silence).toBeUndefined();
+});
+
+test('it says that nothing is broken when every fault of a long silence came and went', async () => {
+  const ctx = setupTest();
+  const notifier = buildStubNotifier([{ kind: 'failed', reason: 'reply lost' }, { kind: 'sent' }]);
+  const checks = [{ id: 'tunnel', kind: 'tcp' }];
+  const kinds = { tcp: makeStubKind([[{ key: 'a:22', line: 'no answer from a:22' }], [], []]) };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T10:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T10:01:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT tunnel:a:22: no answer from a:22',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Nothing is broken now.',
+  ]);
+
+  expect(ctx.file.state).toStrictEqual({
+    faults: {},
+    lastRun: { tunnel: '2026-11-17T10:01:00.000Z' },
+  });
+});
+
+test('it counts the hour from the first failed send while the watcher keeps running', async () => {
+  const ctx = setupTest();
+
+  const notifier = buildStubNotifier([
+    { kind: 'failed', reason: 'atc unreachable' },
+    { kind: 'failed', reason: 'atc unreachable' },
+    { kind: 'sent' },
+  ]);
+
+  const checks = [{ id: 'disk-main', kind: 'disk' }];
+
+  const kinds = {
+    disk: makeStubKind([
+      [{ key: '/home', line: '/home is 91% full' }],
+      [{ key: '/home', line: '/home is 95% full' }],
+      [{ key: '/home', line: '/home is 100% full' }],
+    ]),
+  };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T08:40:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:20:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT disk-main:/home: /home is 91% full',
+    'FAULT disk-main:/home: /home is 91% full',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now:\n- disk-main:/home (failing since 2026-11-17T08:00:00.000Z): /home is 100% full',
+  ]);
+});
+
+test('it lists an open fault its check cannot see in the summary', async () => {
+  const ctx = setupTest();
+
+  const notifier = buildStubNotifier([
+    { kind: 'sent' },
+    { kind: 'failed', reason: 'atc unreachable' },
+    { kind: 'sent' },
+  ]);
+
+  const checks = [{ id: 'sessions', kind: 'stuck' }];
+
+  const kinds = {
+    stuck: makeStubKind([
+      [{ key: 's1', line: 's1 is stuck' }],
+      [
+        { key: 's1', isUnseen: true },
+        { key: 's2', line: 's2 is stuck' },
+      ],
+      [{ key: 's1', isUnseen: true }],
+    ]),
+  };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:01:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.at(-1)?.text).toBe(
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault not listed here has cleared. Broken now:\n- sessions:s1 (failing since 2026-11-17T08:00:00.000Z): s1 is stuck',
+  );
+});
+
+test('it still owes the summary after the clock steps back under the hour', async () => {
+  const ctx = setupTest();
+
+  const notifier = buildStubNotifier([
+    { kind: 'sent' },
+    { kind: 'failed', reason: 'atc unreachable' },
+    { kind: 'failed', reason: 'atc unreachable' },
+    { kind: 'sent' },
+  ]);
+
+  const checks = [{ id: 'tunnel', kind: 'tcp' }];
+  const other = { key: 'b:22', line: 'no answer from b:22' };
+  const kinds = { tcp: makeStubKind([[{ key: 'a:22', line: 'a is down' }], [], [], [other]]) };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:01:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:00:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.at(-1)?.text).toBe(
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault not listed here has cleared. Broken now:\n- tunnel:b:22 (failing since 2026-11-17T09:00:00.000Z): no answer from b:22',
+  );
+});
+
+test('it sends each summary under a key of its own when a slow check never ran between them', async () => {
+  const ctx = setupTest();
+  const fault = { key: 'a:22', line: 'a is down' };
+
+  const checks = [
+    { id: 'tunnel', kind: 'tcp' },
+    { id: 'daily', kind: 'disk', everyMin: 85 },
+  ];
+
+  const kinds = { tcp: makeStubKind([[fault], [], [fault], []]), disk: makeStubKind([[], []]) };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T09:00:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T09:01:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T10:30:00Z', checks, kinds, ctx.notifier);
+
+  const [, first, , second] = ctx.notifier.sent;
+
+  expect(second?.text).toBe(String(first?.text));
+  expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
+});
+
+test('it sends one summary when the watcher itself stopped for an hour and the faults changed', async () => {
+  const ctx = setupTest();
+  const checks = [{ id: 'tunnel', kind: 'tcp', everyMin: 5 }];
+
+  const kinds = {
+    tcp: makeStubKind([
+      [
+        { key: 'a:22', line: 'no answer from a:22' },
+        { key: 'b:22', line: 'no answer from b:22' },
+      ],
+      [{ key: 'c:22', line: 'no answer from c:22' }],
+    ]),
+  };
+
+  await ctx.runAt('2026-11-17T06:58:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT tunnel:a:22: no answer from a:22',
+    'FAULT tunnel:b:22: no answer from b:22',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T06:58:00.000Z. Every fault not listed here has cleared. Broken now:\n- tunnel:c:22 (failing since 2026-11-17T08:00:00.000Z): no answer from c:22',
+  ]);
+});
+
+test('it sends nothing when the watcher itself stopped for days and nothing changed', async () => {
+  const ctx = setupTest();
+  const fault = { key: 'a:22', line: 'no answer from a:22' };
+  const checks = [{ id: 'tunnel', kind: 'tcp' }];
+  const kinds = { tcp: makeStubKind([[fault], [fault]]) };
+
+  await ctx.runAt('2026-11-01T08:00:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT tunnel:a:22: no answer from a:22',
+  ]);
+});
+
+test('it sends one summary for a file whose owed messages carry no silence', async () => {
+  const ctx = setupTest();
+  const since = '2026-11-01T08:00:00.000Z';
+
+  ctx.file.state = {
+    faults: {
+      'tunnel:a:22': { check: 'tunnel', line: 'a is down', since, owed: 'open', sendKey: 'key-a' },
+      'tunnel:b:22': { check: 'tunnel', line: 'b is down', since, owed: 'clear', sendKey: 'key-b' },
+    },
+    lastRun: { tunnel: '2026-11-17T07:59:00.000Z' },
+  };
+
+  const kinds = { tcp: makeStubKind([[{ key: 'a:22', line: 'a is down' }]]) };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', [{ id: 'tunnel', kind: 'tcp' }], kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    `SUMMARY you may have missed messages from stu-watch since ${since}. Every fault not listed here has cleared. Broken now:\n- tunnel:a:22 (failing since ${since}): a is down`,
+  ]);
+});
+
+test('it sends the summary again under the next key when atc will never run its key', async () => {
+  const ctx = setupTest();
+
+  const notifier = buildStubNotifier([
+    { kind: 'failed', reason: 'reply lost' },
+    { kind: 'rekey', reason: 'idempotency_conflict' },
+    { kind: 'sent' },
+  ]);
+
+  const fault = { key: 'a:22', line: 'no answer from a:22' };
+  const checks = [{ id: 'tunnel', kind: 'tcp' }];
+  const kinds = { tcp: makeStubKind([[fault], [fault]]) };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:00:00Z', checks, kinds, notifier);
+
+  const [, first, second] = notifier.sent;
+
+  expect(second).toStrictEqual({
+    text: String(first?.text),
+    idempotencyKey: `${String(first?.idempotencyKey)}:2`,
+  });
+});

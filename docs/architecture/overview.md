@@ -3,7 +3,8 @@
 This repo holds the programs that stu, the owner's conversation, needs to run. It holds one, the
 watcher. A systemd user timer starts the watcher once a minute on the owner's PC. Each run checks
 the PC and the services the owner cares about, and sends stu an atc message for each fault that
-opened or recovered since the last run. Nothing in the repo listens on a port.
+opened or recovered since the last run, or one summary after a long silence. Nothing in the repo
+listens on a port.
 
 ## The run path
 
@@ -25,8 +26,8 @@ flowchart LR
 ```
 
 The timer starts one short-lived process per run. The process reads its config, runs each due check,
-decides what changed, and sends each change before it exits. For the engine, the reported file and
-the sends, see [The watcher](./watcher.md).
+decides what changed, and sends what stu is owed before it exits. For the engine, the reported file
+and the sends, see [The watcher](./watcher.md).
 
 ## Topology
 
@@ -41,10 +42,11 @@ starts from the watcher, so nothing needs a public address.
 ## Data
 
 The watcher keeps one JSON file, the reported file, which holds each fault stu has heard about and
-each message stu is still owed. It keeps nothing else, because the file is all it needs to avoid a
-repeat. Hostnames, tunnel addresses and session ids live in a local config that git ignores, because
-the repo is public. Tokens live in 1Password, and the config holds only `op://` references to them.
-To set up the config, see [Run the watcher](../guides/run-the-watcher.md).
+each message stu is still owed, with the last run of each check and the start of a silence. It keeps
+nothing else, because the file is all it needs to avoid a repeat. Hostnames, tunnel addresses and
+session ids live in a local config that git ignores, because the repo is public. Tokens live in
+1Password, and the config holds only `op://` references to them. To set up the config, see
+[Run the watcher](../guides/run-the-watcher.md).
 
 ## Code layout
 

@@ -1,13 +1,27 @@
-import type { CheckConfig, KindTable, Notifier, Reported } from '@stu/model';
+import type {
+  CheckConfig,
+  KindTable,
+  Notifier,
+  OwedMessage,
+  Reported,
+  SendOutcome,
+} from '@stu/model';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { z } from 'zod';
 import { findOwn } from './find-own.ts';
+import { findLongSilence } from './run/find-long-silence.ts';
 import { formatFaultMessage } from './run/format-fault-message.ts';
+import { formatSummaryMessage } from './run/format-summary-message.ts';
 import { isDue } from './run/is-due.ts';
 import { pickChanges } from './run/pick-changes.ts';
-import type { CheckOutcome } from './run/pick-changes.ts';
+import type { CheckOutcome, RunFindings } from './run/pick-changes.ts';
 import { pickSendStep } from './run/pick-send-step.ts';
+import type { SendStep } from './run/pick-send-step.ts';
+import { pickSummaryState } from './run/pick-summary-state.ts';
+import { pickSummaryStep } from './run/pick-summary-step.ts';
+import { moveSilence } from './state/move-silence.ts';
+import { requireSummaryKey } from './state/require-summary-key.ts';
 
 export interface WatchRun {
   readonly checks: readonly CheckConfig[];
@@ -39,6 +53,26 @@ interface Ledger {
   failures: SendFailure[];
 }
 
+interface OwedSend {
+  // names the send when it fails
+  readonly key: string;
+  readonly buildMessage: (reported: Reported) => OwedMessage;
+  readonly pickStep: (reported: Reported, outcome: SendOutcome, triesLeft: number) => SendStep;
+}
+
+const SUMMARY: OwedSend = {
+  key: 'summary',
+  buildMessage: (reported) => {
+    const summary = requireSummaryKey(reported.silence);
+
+    return {
+      text: formatSummaryMessage(reported, summary.since),
+      idempotencyKey: summary.sendKey,
+    };
+  },
+  pickStep: pickSummaryStep,
+};
+
 export async function runWatch(run: WatchRun): Promise<WatchResult> {
   const due = run.checks.filter((check) =>
     isDue(check, findOwn(run.state.lastRun, check.id), run.at.epochMilliseconds),
@@ -48,26 +82,35 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
 
   const ledger: Ledger = { state: run.state, sent: 0, failures: [] };
 
+  const findings: RunFindings = {
+    outcomes,
+    checkIDs: collectCheckIDs(run),
+    at: formatRunTime(run),
+  };
+
+  const silentSince = findLongSilence(run.state, run.checks, run.at.epochMilliseconds);
+
+  if (silentSince !== null) {
+    await writeChanges(run, ledger, pickSummaryState(run.state, findings, silentSince));
+
+    if (ledger.state.silence !== undefined) {
+      await writeOwedMessage(run, ledger, SUMMARY);
+    }
+
+    return ledger;
+  }
+
   for (const key of collectOwedKeys(run.state)) {
-    await writeOwedMessage(run, ledger, key);
+    await writeOwedMessage(run, ledger, buildFaultSend(key));
   }
 
   const stillOwed = collectOwedKeys(ledger.state);
+  const next = pickChanges(ledger.state, findings);
 
-  const next = pickChanges(ledger.state, {
-    outcomes,
-    checkIDs: collectCheckIDs(run),
-    at: run.at.toString({ smallestUnit: 'millisecond' }),
-  });
-
-  if (JSON.stringify(next) !== JSON.stringify(ledger.state)) {
-    ledger.state = next;
-
-    await run.writeReported(next);
-  }
+  await writeChanges(run, ledger, next);
 
   for (const key of collectOwedKeys(next).filter((owed) => !stillOwed.includes(owed))) {
-    await writeOwedMessage(run, ledger, key);
+    await writeOwedMessage(run, ledger, buildFaultSend(key));
   }
 
   return ledger;
@@ -105,62 +148,6 @@ function toErrorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function collectOwedKeys(reported: Reported): string[] {
-  return Object.entries(reported.faults)
-    .filter(([, fault]) => fault.owed !== null)
-    .map(([key]) => key);
-}
-
-const MAX_TRIES = 2;
-
-// A new send key is saved before the send that uses it, so a lost reply to that send replays on the
-// next run.
-async function writeOwedMessage(
-  run: WatchRun,
-  ledger: Ledger,
-  key: string,
-  triesLeft = MAX_TRIES,
-): Promise<void> {
-  const fault = findOwn(ledger.state.faults, key);
-
-  invariant(fault !== undefined && fault.sendKey !== null, `fault ${key} owes no send`);
-
-  const outcome = await run.notifier.send({
-    text: formatFaultMessage(key, fault),
-    idempotencyKey: fault.sendKey,
-  });
-
-  const step = pickSendStep(ledger.state, key, outcome, triesLeft);
-
-  await match(step)
-    .with({ kind: 'sent' }, async (sent) => {
-      ledger.state = sent.state;
-      ledger.sent += 1;
-
-      await run.writeReported(sent.state);
-    })
-    .with({ kind: 'failed' }, (failed) => {
-      ledger.failures.push({ key, reason: failed.reason });
-
-      return Promise.resolve();
-    })
-    .with({ kind: 'resend' }, async (resend) => {
-      ledger.state = resend.state;
-
-      await run.writeReported(resend.state);
-
-      await writeOwedMessage(run, ledger, key, triesLeft - 1);
-    })
-    .with({ kind: 'gave-up' }, async (gaveUp) => {
-      ledger.state = gaveUp.state;
-
-      ledger.failures.push({ key, reason: gaveUp.reason });
-
-      await run.writeReported(gaveUp.state);
-    })
-    .exhaustive();
-}
-
 function collectCheckIDs(run: WatchRun): string[] {
   const listed = run.checks.map((check) => check.id);
 
@@ -171,4 +158,71 @@ function collectCheckIDs(run: WatchRun): string[] {
         ...Object.keys(run.state.lastRun),
         ...Object.values(run.state.faults).map((fault) => fault.check),
       ];
+}
+
+function formatRunTime(run: WatchRun): string {
+  return run.at.toString({ smallestUnit: 'millisecond' });
+}
+
+async function writeChanges(run: WatchRun, ledger: Ledger, next: Reported): Promise<void> {
+  if (JSON.stringify(next) !== JSON.stringify(ledger.state)) {
+    ledger.state = next;
+
+    await run.writeReported(next);
+  }
+}
+
+const MAX_TRIES = 2;
+
+// A new send key is saved before the send that uses it, so a lost reply to that send replays on the
+// next run.
+async function writeOwedMessage(
+  run: WatchRun,
+  ledger: Ledger,
+  owed: OwedSend,
+  triesLeft = MAX_TRIES,
+): Promise<void> {
+  const outcome = await run.notifier.send(owed.buildMessage(ledger.state));
+
+  await match(owed.pickStep(ledger.state, outcome, triesLeft))
+    .with({ kind: 'sent' }, async (sent) => {
+      ledger.sent += 1;
+
+      await writeChanges(run, ledger, moveSilence(sent.state, 'taken', formatRunTime(run)));
+    })
+    .with({ kind: 'failed' }, async (failed) => {
+      ledger.failures.push({ key: owed.key, reason: failed.reason });
+
+      await writeChanges(run, ledger, moveSilence(ledger.state, 'failed', formatRunTime(run)));
+    })
+    .with({ kind: 'resend' }, async (resend) => {
+      await writeChanges(run, ledger, resend.state);
+      await writeOwedMessage(run, ledger, owed, triesLeft - 1);
+    })
+    .with({ kind: 'gave-up' }, async (gaveUp) => {
+      ledger.failures.push({ key: owed.key, reason: gaveUp.reason });
+
+      await writeChanges(run, ledger, moveSilence(gaveUp.state, 'failed', formatRunTime(run)));
+    })
+    .exhaustive();
+}
+
+function collectOwedKeys(reported: Reported): string[] {
+  return Object.entries(reported.faults)
+    .filter(([, fault]) => fault.owed !== null)
+    .map(([key]) => key);
+}
+
+function buildFaultSend(key: string): OwedSend {
+  return {
+    key,
+    buildMessage: (reported) => {
+      const fault = findOwn(reported.faults, key);
+
+      invariant(fault !== undefined && fault.sendKey !== null, `fault ${key} owes no send`);
+
+      return { text: formatFaultMessage(key, fault), idempotencyKey: fault.sendKey };
+    },
+    pickStep: (reported, outcome, triesLeft) => pickSendStep(reported, key, outcome, triesLeft),
+  };
 }
