@@ -30,8 +30,9 @@ run is past its send window, and the run cuts a send still running a little afte
 A send that the run skips or cuts stays owed for the next run.
 
 A check with `everyMin` runs when that many minutes have passed since its last run, less a few
-seconds of slack, so a timer that fires a little early still runs it. A run that throws still counts
-as a run, so a slow kind keeps its interval while it fails.
+seconds of slack, so a timer that fires a little early still runs it. A last run later than now also
+makes the check due, so one run with the clock ahead can't hold the check back. A run that throws
+still counts as a run, so a slow kind keeps its interval while it fails.
 
 Each kind gets only the ports it uses, and no kind's package depends on the notifier, so no kind can
 send stu a message. No kind gets a process runner or 1Password's environment. The session kinds read

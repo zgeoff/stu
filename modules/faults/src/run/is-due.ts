@@ -8,7 +8,8 @@ export function isDue(check: CheckConfig, lastRun: string | undefined, atMs: num
     return true;
   }
 
-  const lastRunMs = Temporal.Instant.from(lastRun).epochMilliseconds;
+  const sinceLastMs = atMs - Temporal.Instant.from(lastRun).epochMilliseconds;
 
-  return atMs - lastRunMs >= check.everyMin * 60_000 - SLACK_MS;
+  // A last run later than now was saved while the clock was ahead, so its time says nothing.
+  return sinceLastMs < 0 || sinceLastMs >= check.everyMin * 60_000 - SLACK_MS;
 }

@@ -349,6 +349,22 @@ test('it runs a check with everyMin 15 again on a timer that fires 3 seconds ear
   expect(kind).toHaveBeenCalledTimes(2);
 });
 
+test('it runs a check with everyMin 15 again when its last run is later than now', async () => {
+  const ctx = setupTest();
+  const kind = makeStubKind([[], []]);
+  const checks = [{ id: 'disk-main', kind: 'disk', everyMin: 15 }];
+
+  await ctx.runAt('2026-11-17T16:00:00Z', checks, { disk: kind }, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, { disk: kind }, ctx.notifier);
+
+  expect(kind).toHaveBeenCalledTimes(2);
+
+  expect(ctx.file.state).toStrictEqual({
+    faults: {},
+    lastRun: { 'disk-main': '2026-11-17T08:01:00.000Z' },
+  });
+});
+
 test('it clears no fault of a check that was not due', async () => {
   const ctx = setupTest();
   const checks = [{ id: 'disk-main', kind: 'disk', everyMin: 15 }];
