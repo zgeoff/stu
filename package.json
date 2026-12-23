@@ -63,7 +63,7 @@
     "prose": "chex prose AGENTS.md",
     "test": "rig unit",
     "test:related": "rig related",
-    "typecheck": "tsrs --fast --noEmit && turbo run typecheck",
+    "typecheck": "tsrs --fast -p tsconfig.json --noEmit",
     "check:docs": "chex prose length links readmes skill",
     "check:test-layout": "bun node_modules/@zgeoff/chex/src/cli.ts test-layout",
     "verify": "bun apps/verify/src/verify.ts",
