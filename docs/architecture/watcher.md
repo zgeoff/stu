@@ -137,9 +137,31 @@ the open, even when it clears: the open may have reached stu with its reply lost
 an open stu never got would confuse it. Once atc takes the open, the recovery follows. A fault that
 comes back after its recovery was sent opens again, with a new open time.
 
-Every send key is in the file before its first try, and the run saves the file again after each send
-that atc takes. A run killed between a send and its save leaves the send owed, and the next run's
-resend settles it, as the next section describes.
+Every send key a fault owes is in the file before its first try, and the run saves the file again
+after each send that atc takes. A run killed between a send and its save leaves the send owed, and
+the next run's resend settles it, as the next section describes.
+
+## The watcher's own files
+
+A run needs its config to know whom to tell, and its reported file to know what it has told. When
+either one fails, the run tells stu under a check id that no config can hold, `stu-watch.self`.
+
+Each config that loads leaves a copy of its `notify` block and `statePath` beside it, in a file that
+ends in `.last-good`. When the config doesn't load, or names an unknown notifier kind, the run
+reaches stu through that copy, sends what it still owes, and opens one fault. It runs no other
+check, and clears no fault, because it can't know which checks the config still holds. The copy
+leaves out the checks, because a check's params can hold a token. The message leaves out the JSON
+parser's own text, because that text can quote a token.
+
+A reported file that can't be read moves to a name that ends in `.damaged`, and the run starts an
+empty one. stu then hears again about each fault that is still open, and never hears of a recovery
+that came before that run, so the message says both.
+
+When the reported file can't be saved, such as on a full disk, no send key can be stored, and a new
+fault would reach stu again on every run. So the run sends no new fault. It sends one message that
+it can't save, under a key made from the state still on file, which stays the same until a save
+works. atc then runs that message once, and again only after it forgets the key. No recovery
+follows, because the watcher has nowhere to remember that it sent the message.
 
 ## Sending each change once
 
@@ -168,7 +190,7 @@ retention, such as after the PC slept, reaches stu twice.
 The config's `notify` block picks the notifier by its `kind`, from the
 [notifier table](../../apps/watch/src/tables/build-notifiers.ts) in the watch app, as each check
 picks its kind. `atc` is the one notifier kind, and its `session` param is the atc id of stu's
-session. A run whose `notify` kind is not in the table fails before any check runs.
+session.
 
 The notifier calls atc through `connect()` from `@atcx/client`, the package that atc's own terminal
 client and CLI use. Each call opens one connection, says hello, makes the one call and closes the
@@ -205,6 +227,9 @@ error when the pinned `@atcx/client` and `@atcx/contract` versions rise.
 
 ## Limits
 
-- Nothing watches the watcher. A stopped timer is silent.
+- Nothing watches the watcher. A stopped timer is silent, and so is a run that never starts, such as
+  one whose `bun` is missing.
+- A config that has never loaded has no copy to reach stu through, so only the service's journal
+  shows its mistake. A `session` that atc doesn't know loads, and shows only there too.
 - A probe from this PC fails when the PC's own network is down, so the tcp and http kinds then
   report faults that are this PC's.

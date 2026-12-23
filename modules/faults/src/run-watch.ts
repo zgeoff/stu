@@ -1,8 +1,8 @@
 import type { CheckConfig, KindTable, Notifier, Reported } from '@stu/model';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import { z } from 'zod';
 import { findOwn } from './find-own.ts';
+import { formatReason } from './format-reason.ts';
 import { formatFaultMessage } from './run/format-fault-message.ts';
 import { isDue } from './run/is-due.ts';
 import { pickChanges } from './run/pick-changes.ts';
@@ -11,6 +11,10 @@ import { pickSendStep } from './run/pick-send-step.ts';
 
 export interface WatchRun {
   readonly checks: readonly CheckConfig[];
+
+  // false: `checks` leaves out checks the config may still hold, so the run clears no fault of a check
+  // it doesn't list
+  readonly isEveryCheckListed: boolean;
   readonly kinds: KindTable;
   readonly state: Reported;
   readonly at: Temporal.Instant;
@@ -52,7 +56,7 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
 
   const next = pickChanges(ledger.state, {
     outcomes,
-    checkIDs: run.checks.map((check) => check.id),
+    checkIDs: collectCheckIDs(run),
     at: run.at.toString({ smallestUnit: 'millisecond' }),
   });
 
@@ -84,21 +88,6 @@ async function runCheck(check: CheckConfig, kinds: KindTable): Promise<CheckOutc
   } catch (error) {
     return { kind: 'threw', check: id, reason: formatReason(error) };
   }
-}
-
-function formatReason(error: unknown): string {
-  return (toErrorText(error).split('\n')[0] ?? '').slice(0, 200);
-}
-
-// A zod error's message is its issues as multi-line JSON, whose first line names nothing.
-function toErrorText(error: unknown): string {
-  if (error instanceof z.ZodError) {
-    return error.issues
-      .map((issue) => `${issue.path.join('.') || 'params'}: ${issue.message}`)
-      .join('; ');
-  }
-
-  return error instanceof Error ? error.message : String(error);
 }
 
 function collectOwedKeys(reported: Reported): string[] {
@@ -155,4 +144,16 @@ async function writeOwedMessage(
       await run.writeReported(gaveUp.state);
     })
     .exhaustive();
+}
+
+function collectCheckIDs(run: WatchRun): string[] {
+  const listed = run.checks.map((check) => check.id);
+
+  return run.isEveryCheckListed
+    ? listed
+    : [
+        ...listed,
+        ...Object.keys(run.state.lastRun),
+        ...Object.values(run.state.faults).map((fault) => fault.check),
+      ];
 }

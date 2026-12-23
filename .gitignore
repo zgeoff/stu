@@ -29,8 +29,10 @@ Thumbs.db
 
 # the watcher's local config and reported file: they hold hostnames, addresses and session ids
 stu-watch.config.json
+stu-watch.config.json.last-good
 stu-watch.reported.json
 stu-watch.reported.json.*.tmp
+stu-watch.reported.json.damaged
 
 # each verify run's state and evidence
 .wringer/

@@ -34,6 +34,7 @@ function setupTest() {
             token: 'xaat-test-token',
           },
         ],
+        isEveryCheckListed: true,
         kinds: {
           'alerts-axiom': makeAxiomAlertsKind({ fetch, clock: ports }),
         },

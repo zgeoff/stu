@@ -96,10 +96,10 @@ the service's `PATH`. When `op` is in another folder, set `Environment=PATH=` in
    ```
 
    Expect: `ExecMainStatus=0`. A `1` means the run failed, either on a send that the next run tries
-   again or on a config or state file the run cannot read. Run
-   `journalctl --user -u stu-watch.service` to see the reason the run printed, such as
-   `atc send failed: no atc daemon answers at <socket path>`. For that error, start the atc daemon
-   and repeat step 2.
+   again or on a config or state file the run cannot read. Once a config has loaded, stu also gets a
+   message about a later mistake in it. Run `journalctl --user -u stu-watch.service` to see the
+   reason the run printed, such as `atc send failed: no atc daemon answers at <socket path>`. For
+   that error, start the atc daemon and repeat step 2.
 
 4. Start the timer:
 

@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStubGrafana } from '@stu/alerts-prometheus/test-utils/start-stub-grafana';
@@ -166,6 +166,31 @@ test('it exits 1 and prints the cause when no atc daemon listens', async () => {
     stdout: 'stu-watch: sent 0, failed 1\n',
     stderr: `stu-watch: broken stays owed: atc send failed: no atc daemon answers at ${join(ctx.runtimeFolder, 'atc-daemon.sock')}\n`,
   });
+});
+
+test('it exits 1 and prints the cause for a config that stops loading, once stu has the message', async () => {
+  const ctx = await setupTest();
+  const atc = await ctx.startAtc(ctx.runtimeFolder);
+  const configPath = await ctx.seed.watchConfig({ checks: [] });
+
+  await ctx.runMain([configPath]);
+
+  await writeFile(configPath, '{');
+
+  const result = await ctx.runMain([configPath]);
+
+  const line =
+    'the watcher cannot read its config, so no check runs until it is fixed: it is not valid JSON';
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stdout: 'stu-watch: sent 1, failed 0\n',
+    stderr: `stu-watch: ${line}\n`,
+  });
+
+  expect(atc.stored.map((message) => message.text)).toStrictEqual([
+    `FAULT stu-watch.self:config: ${line}`,
+  ]);
 });
 
 test('it exits 2 without a config path', async () => {
