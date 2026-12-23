@@ -10,6 +10,7 @@
     "typecheck": "tsrs --fast --noEmit"
   },
   "dependencies": {
-    "@stu/model": "workspace:*"
+    "@stu/model": "workspace:*",
+    "@zgeoff/std": "catalog:"
   }
 }

@@ -214,6 +214,7 @@ test('it asks for each slot once over 30 one-minute runs of a check at everyMin 
     async (previous: Promise<Reported>, at) => {
       const result = await runWatch({
         checks,
+        isEveryCheckListed: true,
         kinds: { 'quota-anthropic': kind },
         state: await previous,
         at,

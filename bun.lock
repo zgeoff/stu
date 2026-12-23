@@ -122,6 +122,7 @@
       "name": "@stu/state-file",
       "dependencies": {
         "@stu/model": "workspace:*",
+        "@zgeoff/std": "catalog:",
       },
     },
     "apps/verify": {

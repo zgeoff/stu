@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readReported } from './read-reported.ts';
@@ -36,6 +36,21 @@ test('it writes a file that reads back as the same reported state', async () => 
   const readBack = await readReported(path);
 
   expect(readBack).toStrictEqual(reported);
+});
+
+test('it leaves no temp file behind when the write fails', async () => {
+  const ctx = await setupTest();
+
+  const path = join(ctx.folder, 'reported.json');
+
+  // a folder where the file goes, so the rename fails
+  await mkdir(path);
+
+  await expect(writeReported(path, { faults: {}, lastRun: {} })).rejects.toThrow();
+
+  const names = await readdir(ctx.folder);
+
+  expect(names).toStrictEqual(['reported.json']);
 });
 
 test('it leaves only the reported file in the folder after a write', async () => {

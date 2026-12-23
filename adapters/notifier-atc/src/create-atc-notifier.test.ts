@@ -41,6 +41,7 @@ async function setupTest() {
     runAt: (at: string, checks: readonly CheckConfig[], kinds: KindTable, notifier: Notifier) =>
       runWatch({
         checks,
+        isEveryCheckListed: true,
         kinds,
         state: file.state,
         at: Temporal.Instant.from(at),

@@ -143,9 +143,40 @@ the open, even when it clears: the open may have reached stu with its reply lost
 an open stu never got would confuse it. Once atc takes the open, the recovery follows. A fault that
 comes back after its recovery was sent opens again, with a new open time.
 
-Every send key is in the file before its first try, and the run saves the file again after each send
-that atc takes. A run killed between a send and its save leaves the send owed, and the next run's
-resend settles it, as the next section describes.
+Every send key a fault owes is in the file before its first try, and the run saves the file again
+after each send that atc takes. A run killed between a send and its save leaves the send owed, and
+the next run's resend settles it, as the next section describes.
+
+## The watcher's own files
+
+A run needs its config to know whom to tell, and its reported file to know what it has told. Each
+file has a check of its own, under an id that starts with `stu-watch.`, which no config can hold.
+
+Each config that loads leaves a copy of its `notify` block and `statePath` beside it, in a file that
+ends in `.last-good`, and a copy that can't be saved is a fault too. When the config doesn't load,
+or its `notify` block fits no notifier, the run reaches stu through that copy, sends what it still
+owes, and opens one fault. It runs none of the config's checks, and clears no other check's fault,
+because it can't know which checks the config still holds. The copy leaves out the checks, because a
+check's params can hold a token. The message leaves out the JSON parser's own text and each unknown
+key, because either one can quote a token.
+
+When the `notify` block changes, the run first sends a message through the new one, which says that
+the config now names it. The copy keeps the old address until atc takes that message. While atc
+refuses it, such as for a mistyped `session`, the run sends through the old address, opens one fault
+that says so, and runs the checks as usual.
+
+When the reported file holds damaged text, the run keeps a copy of it whose name ends in `.damaged`
+when it can, and starts again from an empty one. stu then hears again about each fault that is still
+open, and never hears of a recovery that came before that run, so the message says both.
+
+When the reported file can't be read for another reason, such as its permissions, the run changes
+nothing and runs no check, because the file may be whole. When the file can't be saved, such as on a
+full disk, no send key can be stored, and a new fault would reach stu again on every run, so the run
+sends no new fault. In both cases the run sends stu one message, under a key that stays the same
+while the failure lasts, so atc runs the message once while it remembers the key. The key of a
+failed save changes with each state saved, so a later full disk reaches stu again. The key of a
+failed read can't, so a second one soon after the first stays silent. No recovery follows, because
+the watcher has nowhere to remember that it sent the message.
 
 ## Sending each change once
 
@@ -174,7 +205,7 @@ retention, such as after the PC slept, reaches stu twice.
 The config's `notify` block picks the notifier by its `kind`, from the
 [notifier table](../../apps/watch/src/tables/build-notifiers.ts) in the watch app, as each check
 picks its kind. `atc` is the one notifier kind, and its `session` param is the atc id of stu's
-session. A run whose `notify` kind is not in the table fails before any check runs.
+session.
 
 The notifier calls atc through `connect()` from `@atcx/client`, the package that atc's own terminal
 client and CLI use. Each call opens one connection, says hello, makes the one call and closes the
@@ -212,5 +243,7 @@ error when the pinned `@atcx/client` and `@atcx/contract` versions rise.
 ## Limits
 
 - Nothing watches the watcher. A stopped timer is silent.
+- A config that has never loaded has no copy to reach stu through, so only the service's journal
+  shows its mistake. A `session` that atc doesn't know shows there only once a message is due.
 - A probe from this PC fails when the PC's own network is down, so the tcp and http kinds then
   report faults that are this PC's.

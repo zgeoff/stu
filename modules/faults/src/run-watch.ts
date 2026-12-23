@@ -11,6 +11,10 @@ import { pickSendStep } from './run/pick-send-step.ts';
 
 export interface WatchRun {
   readonly checks: readonly CheckConfig[];
+
+  // false: `checks` leaves out checks the config may still hold, so the run clears no fault of a check
+  // it doesn't list
+  readonly isEveryCheckListed: boolean;
   readonly kinds: KindTable;
   readonly state: Reported;
   readonly at: Temporal.Instant;
@@ -52,7 +56,7 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
 
   const next = pickChanges(ledger.state, {
     outcomes,
-    checkIDs: run.checks.map((check) => check.id),
+    checkIDs: collectCheckIDs(run),
     at: run.at.toString({ smallestUnit: 'millisecond' }),
   });
 
@@ -155,4 +159,16 @@ async function writeOwedMessage(
       await run.writeReported(gaveUp.state);
     })
     .exhaustive();
+}
+
+function collectCheckIDs(run: WatchRun): string[] {
+  const listed = run.checks.map((check) => check.id);
+
+  return run.isEveryCheckListed
+    ? listed
+    : [
+        ...listed,
+        ...Object.keys(run.state.lastRun),
+        ...Object.values(run.state.faults).map((fault) => fault.check),
+      ];
 }

@@ -25,6 +25,7 @@ function setupTest() {
             token: 'glsa_test_token',
           },
         ],
+        isEveryCheckListed: true,
         kinds: { 'alerts-prometheus': makePrometheusAlertsKind({ fetch }) },
         state: file.state,
         at: Temporal.Instant.from(at),
