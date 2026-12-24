@@ -21,7 +21,7 @@
       "@orpc/client": "2.0.0-beta.55",
       "@standard-server/core": "0.16.0",
       "@standard-server/peer": "0.16.0",
-      "@stylistic/eslint-plugin": "5.10.0",
+      "@stylistic/eslint-plugin": "6.1.0",
       "@tsconfig/strictest": "2.0.8",
       "@types/bun": "1.5.0",
       "@wringer/core": "0.8.5",
