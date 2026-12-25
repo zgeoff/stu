@@ -13,6 +13,7 @@ import { createAtcClient } from '@stu/notifier-atc';
 import { startStubAtc } from '@stu/notifier-atc/test-utils/start-stub-atc';
 import { createSecretsOp } from '@stu/secrets-op';
 import { readReported, writeDamagedCopy, writeReported } from '@stu/state-file';
+import { withFileLock } from '@zgeoff/std/with-file-lock';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { readWatchConfig } from './read-watch-config.ts';
@@ -54,6 +55,18 @@ async function setupTest() {
     atc,
     seed: buildSeeder({ folder, stateFolder: join(folder, 'atc-state') }),
     buildAtcNotifiers,
+
+    // holds the reported file's lock as another run would, until the test ends
+    holdLock: (statePath: string) => {
+      const released = Promise.withResolvers<undefined>();
+      const holder = withFileLock(`${statePath}.lock`, () => released.promise);
+
+      onTestFinished(async () => {
+        released.resolve(undefined);
+
+        await holder;
+      });
+    },
     runAt: (configPath: string, at: string, faults: readonly Fault[]) =>
       runWatchOnce({
         configPath,
@@ -92,6 +105,58 @@ test('it sends nothing new after a restart while the fault stays failing', async
   ]);
 
   await ctx.runAt(configPath, '2026-11-17T09:30:00Z', [
+    { key: 'a:22', line: 'no answer from a:22' },
+  ]);
+
+  expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
+    'FAULT tunnel:a:22: no answer from a:22',
+  ]);
+});
+
+test('it checks nothing and sends nothing while another run holds the reported file', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+  const config = await readWatchConfig(configPath);
+
+  ctx.holdLock(config.statePath);
+
+  const result = await ctx.runAt(configPath, '2026-11-17T08:00:00Z', [
+    { key: 'a:22', line: 'no answer from a:22' },
+  ]);
+
+  expect(result.problems).toStrictEqual([
+    'another run of stu-watch holds the reported file, so this run checked nothing',
+  ]);
+
+  expect(ctx.atc.stored).toStrictEqual([]);
+});
+
+test('it neither announces nor saves a changed notify block while another run holds the reported file', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+  const text = await readFile(configPath, 'utf8');
+  const config = await readWatchConfig(configPath);
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', []);
+
+  await writeFile(configPath, text.replace('s-stu', 's-next'));
+
+  ctx.holdLock(config.statePath);
+
+  await ctx.runAt(configPath, '2026-11-17T08:01:00Z', []);
+
+  expect(ctx.atc.stored).toStrictEqual([]);
+});
+
+test('it makes the folder of the reported file before it locks the file', async () => {
+  const ctx = await setupTest();
+
+  const configPath = await ctx.seed.watchConfig({
+    checks: [{ id: 'tunnel', kind: 'tcp' }],
+    statePath: join(ctx.folder, 'state', 'nested', 'reported.json'),
+  });
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', [
     { key: 'a:22', line: 'no answer from a:22' },
   ]);
 
@@ -325,7 +390,7 @@ test('it gives each kind the op:// references in its params read, and reads a sh
   const ctx = await setupTest();
 
   const quota = makeStubKind([[]]);
-  const prometheus = makeStubKind([[]]);
+  const grafana = makeStubKind([[]]);
 
   const stub = buildStubSecrets({
     'op://vault-test/item-shared/credential': 'test-secret-shared',
@@ -344,8 +409,8 @@ test('it gives each kind the op:// references in its params read, and reads a sh
         ],
       },
       {
-        id: 'prometheus',
-        kind: 'alerts-prometheus',
+        id: 'owner',
+        kind: 'alerts-grafana',
         token: 'op://vault-test/item-shared/credential',
       },
     ],
@@ -353,7 +418,7 @@ test('it gives each kind the op:// references in its params read, and reads a sh
 
   await ctx.run({
     configPath,
-    kinds: { 'quota-anthropic': quota, 'alerts-prometheus': prometheus },
+    kinds: { 'quota-anthropic': quota, 'alerts-grafana': grafana },
     secrets: stub.secrets,
     at: Temporal.Instant.from('2026-11-17T08:00:00Z'),
     clock: createFakeClock({
@@ -361,19 +426,20 @@ test('it gives each kind the op:// references in its params read, and reads a sh
     }),
   });
 
-  expect([quota.mock.calls, prometheus.mock.calls]).toStrictEqual([
+  expect([
+    quota.mock.calls.map(([params]) => params),
+    grafana.mock.calls.map(([params]) => params),
+  ]).toStrictEqual([
     [
-      [
-        {
-          sevenPct: 85,
-          slots: [
-            { id: 'slot-a', token: 'test-secret-shared' },
-            { id: 'slot-b', token: 'test-secret-b' },
-          ],
-        },
-      ],
+      {
+        sevenPct: 85,
+        slots: [
+          { id: 'slot-a', token: 'test-secret-shared' },
+          { id: 'slot-b', token: 'test-secret-b' },
+        ],
+      },
     ],
-    [[{ token: 'test-secret-shared' }]],
+    [{ token: 'test-secret-shared' }],
   ]);
 
   expect(stub.reads).toIncludeSameMembers([
@@ -400,7 +466,7 @@ test('it sends one cannot-run fault for the check whose reference cannot be read
           { id: 'slot-b', token: 'op://vault-test/item-missing/credential' },
         ],
       },
-      { id: 'prometheus', kind: 'alerts-prometheus', token: 'op://vault-test/item-a/credential' },
+      { id: 'owner', kind: 'alerts-grafana', token: 'op://vault-test/item-a/credential' },
     ],
   });
 
@@ -408,9 +474,7 @@ test('it sends one cannot-run fault for the check whose reference cannot be read
     configPath,
     kinds: {
       'quota-anthropic': makeStubKind([[]]),
-      'alerts-prometheus': makeStubKind([
-        [{ key: 'alertname="DiskFull"', line: 'DiskFull firing' }],
-      ]),
+      'alerts-grafana': makeStubKind([[{ key: 'alertname="DiskFull"', line: 'DiskFull firing' }]]),
     },
     secrets: stub.secrets,
     at: Temporal.Instant.from('2026-11-17T08:00:00Z'),
@@ -421,7 +485,7 @@ test('it sends one cannot-run fault for the check whose reference cannot be read
 
   expect(ctx.atc.stored.map((message) => message.text)).toIncludeSameMembers([
     'FAULT claude-quota: cannot run: the secret at slots.1.token: the stub holds no such secret',
-    'FAULT prometheus:alertname="DiskFull": DiskFull firing',
+    'FAULT owner:alertname="DiskFull": DiskFull firing',
   ]);
 });
 
@@ -449,8 +513,8 @@ test('it reads no reference of a check that is not due', async () => {
   const configPath = await ctx.seed.watchConfig({
     checks: [
       {
-        id: 'prometheus',
-        kind: 'alerts-prometheus',
+        id: 'owner',
+        kind: 'alerts-grafana',
         everyMin: 30,
         token: 'op://vault-test/item-a/credential',
       },
@@ -460,7 +524,7 @@ test('it reads no reference of a check that is not due', async () => {
   const runAt = (at: string) =>
     ctx.run({
       configPath,
-      kinds: { 'alerts-prometheus': makeStubKind([[], []]) },
+      kinds: { 'alerts-grafana': makeStubKind([[], []]) },
       secrets: stub.secrets,
       at: Temporal.Instant.from(at),
       clock: createFakeClock({ startMs: Temporal.Instant.from(at).epochMilliseconds }),
@@ -475,12 +539,10 @@ test('it reads no reference of a check that is not due', async () => {
 test('it opens a cannot-run fault for a check whose secret read runs past 30 seconds', async () => {
   const ctx = await setupTest();
 
-  const prometheus = makeStubKind([[]]);
+  const grafana = makeStubKind([[]]);
 
   const configPath = await ctx.seed.watchConfig({
-    checks: [
-      { id: 'prometheus', kind: 'alerts-prometheus', token: 'op://vault-test/item-a/credential' },
-    ],
+    checks: [{ id: 'owner', kind: 'alerts-grafana', token: 'op://vault-test/item-a/credential' }],
   });
 
   const startMs = Temporal.Instant.from('2026-11-17T08:00:00Z').epochMilliseconds;
@@ -488,7 +550,7 @@ test('it opens a cannot-run fault for a check whose secret read runs past 30 sec
 
   const run = ctx.run({
     configPath,
-    kinds: { 'alerts-prometheus': prometheus },
+    kinds: { 'alerts-grafana': grafana },
     secrets: { readSecret: () => new Promise(() => {}) },
     at: Temporal.Instant.from('2026-11-17T08:00:00Z'),
     clock,
@@ -503,7 +565,7 @@ test('it opens a cannot-run fault for a check whose secret read runs past 30 sec
   await run;
 
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
-    'FAULT prometheus: cannot run: timed out after 30000 ms',
+    'FAULT owner: cannot run: timed out after 30000 ms',
   ]);
 });
 
@@ -571,20 +633,21 @@ test('it reads four slow references at once, inside the 30-second check timeout'
   await tracked;
   await run;
 
-  expect({ elapsedMs: clock.now() - startMs, calls: quota.mock.calls }).toStrictEqual({
+  expect({
+    elapsedMs: clock.now() - startMs,
+    calls: quota.mock.calls.map(([params]) => params),
+  }).toStrictEqual({
     elapsedMs: 8000,
     calls: [
-      [
-        {
-          sevenPct: 85,
-          slots: [
-            { id: 'slot-a', token: 'test-secret-a' },
-            { id: 'slot-b', token: 'test-secret-b' },
-            { id: 'slot-c', token: 'test-secret-c' },
-            { id: 'slot-d', token: 'test-secret-d' },
-          ],
-        },
-      ],
+      {
+        sevenPct: 85,
+        slots: [
+          { id: 'slot-a', token: 'test-secret-a' },
+          { id: 'slot-b', token: 'test-secret-b' },
+          { id: 'slot-c', token: 'test-secret-c' },
+          { id: 'slot-d', token: 'test-secret-d' },
+        ],
+      },
     ],
   });
 

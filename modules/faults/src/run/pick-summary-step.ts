@@ -20,6 +20,8 @@ export function pickSummaryStep(
     .with({ kind: 'rekey' }, (rekey) => {
       const owed = requireSummaryKey(silence);
       const sendKey = buildNextSendKey(owed.sendKey);
+
+      // the parts atc took were under the old key, so the new key sends every part again
       const state = { ...settled, silence: { since: owed.since, sendKey } };
 
       return triesLeft > 1

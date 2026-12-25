@@ -17,7 +17,7 @@ test('it moves a fault whose open atc took to open, with no send key held', () =
     lastRun: {},
   };
 
-  const step = pickSendStep(opening, 'tunnel:a:22', { kind: 'sent' }, 2);
+  const step = pickSendStep(opening, ['tunnel:a:22'], { kind: 'sent' }, 2);
 
   expect(step).toStrictEqual({
     kind: 'sent',
@@ -50,7 +50,7 @@ test('it drops a fault whose recovery atc took', () => {
     lastRun: {},
   };
 
-  const step = pickSendStep(clearing, 'tunnel:a:22', { kind: 'sent' }, 2);
+  const step = pickSendStep(clearing, ['tunnel:a:22'], { kind: 'sent' }, 2);
 
   expect(step).toStrictEqual({ kind: 'sent', state: { faults: {}, lastRun: {} } });
 });
@@ -74,7 +74,7 @@ test.each<[SendOutcome, number, SendStep['kind']]>([
     lastRun: {},
   };
 
-  const step = pickSendStep(opening, 'tunnel:a:22', outcome, triesLeft);
+  const step = pickSendStep(opening, ['tunnel:a:22'], outcome, triesLeft);
 
   expect(step.kind).toBe(kind);
 });
@@ -93,7 +93,7 @@ test('it keeps the send key of a send that failed, and moves nothing', () => {
     lastRun: {},
   };
 
-  const step = pickSendStep(opening, 'tunnel:a:22', { kind: 'failed', reason: 'timed out' }, 2);
+  const step = pickSendStep(opening, ['tunnel:a:22'], { kind: 'failed', reason: 'timed out' }, 2);
 
   expect(step).toStrictEqual({ kind: 'failed', reason: 'timed out' });
 });
@@ -126,8 +126,8 @@ test('it moves the fault to its next send key on a rekey, with or without a try 
   };
 
   const outcome = { kind: 'rekey', reason: 'outcome_unknown' } as const;
-  const resend = pickSendStep(opening, 'tunnel:a:22', outcome, 2);
-  const gaveUp = pickSendStep(opening, 'tunnel:a:22', outcome, 1);
+  const resend = pickSendStep(opening, ['tunnel:a:22'], outcome, 2);
+  const gaveUp = pickSendStep(opening, ['tunnel:a:22'], outcome, 1);
 
   expect(resend).toStrictEqual({ kind: 'resend', state: rekeyed });
   expect(gaveUp).toStrictEqual({ kind: 'gave-up', state: rekeyed, reason: 'outcome_unknown' });
@@ -147,7 +147,7 @@ test('it refuses a key that owes no send', () => {
     lastRun: {},
   };
 
-  expect(() => pickSendStep(open, 'tunnel:a:22', { kind: 'sent' }, 2)).toThrow(
+  expect(() => pickSendStep(open, ['tunnel:a:22'], { kind: 'sent' }, 2)).toThrow(
     'fault tunnel:a:22 owes no send',
   );
 });

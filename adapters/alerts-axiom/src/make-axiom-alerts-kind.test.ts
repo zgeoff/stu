@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { runWatch } from '@stu/faults';
 import { buildStubNotifier } from '@stu/faults/test-utils/build-stub-notifier';
 import type { FetchHTTP, Reported } from '@stu/model';
+import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { buildStubFetch } from '@stu/model/test-utils/build-stub-fetch';
 import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { makeAxiomAlertsKind } from './make-axiom-alerts-kind.ts';
@@ -20,7 +21,7 @@ function setupTest() {
     timers,
     notifier,
     readFaults: (fetch: FetchHTTP, params: Readonly<Record<string, unknown>>) =>
-      makeAxiomAlertsKind({ fetch, clock: ports })(params),
+      makeAxiomAlertsKind({ fetch, clock: ports })(params, buildMockKindContext()),
     runAt: async (at: string, fetch: FetchHTTP) => {
       clock.nowMs = Temporal.Instant.from(at).epochMilliseconds;
 
@@ -515,7 +516,10 @@ test('it throws that Axiom gave no answer when the clock cannot time the request
     clock: { now: () => 0, sleep: () => Promise.reject(new RangeError('no timer left')) },
   });
 
-  const faults = kind({ apiURL: 'https://api.example.invalid', token: 'xaat-test-token' });
+  const faults = kind(
+    { apiURL: 'https://api.example.invalid', token: 'xaat-test-token' },
+    buildMockKindContext(),
+  );
 
   await expect(faults).rejects.toThrowWithMessage(
     Error,

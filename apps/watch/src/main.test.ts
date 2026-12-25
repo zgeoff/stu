@@ -2,7 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startStubGrafana } from '@stu/alerts-prometheus/test-utils/start-stub-grafana';
+import { buildMockGrafanaAlert } from '@stu/alerts-grafana/test-utils/build-mock-grafana-alert';
+import { startStubGrafana } from '@stu/alerts-grafana/test-utils/start-stub-grafana';
 import { startStubAtc } from '@stu/notifier-atc/test-utils/start-stub-atc';
 import { startStubTCP } from '@stu/probe-net/test-utils/start-stub-tcp';
 import { writeStubOp } from '@stu/secrets-op/test-utils/write-stub-op';
@@ -211,21 +212,19 @@ test('it reads each op:// reference with op, and no secret reaches a message, th
 
   const grafana = startStubGrafana({
     token: 'glsa_test_fake_secret',
-    firing: [
-      { alertname: 'Watchdog', severity: 'none' },
-      { alertname: 'DiskFull', severity: 'critical' },
-    ],
+    alerts: [buildMockGrafanaAlert({ annotations: { summary: '/data is 97% full' } })],
   });
 
   const configPath = await ctx.seed.watchConfig({
     statePath: 'reported.json',
     checks: [
       {
-        id: 'prometheus',
-        kind: 'alerts-prometheus',
+        id: 'owner',
+        kind: 'alerts-grafana',
         grafanaURL: grafana.url,
-        datasourceUID: 'prom-test',
         token: 'op://vault-test/item-grafana/credential',
+        watch: 'owner',
+        trustedFolders: ['folder-host'],
       },
       {
         id: 'claude-quota',
@@ -246,7 +245,7 @@ test('it reads each op:// reference with op, and no secret reaches a message, th
   const written = [JSON.stringify(atc.stored), JSON.stringify(reported), run.stdout, run.stderr];
 
   expect(atc.stored.map((message) => message.text)).toIncludeSameMembers([
-    'FAULT prometheus:alertname="DiskFull",severity="critical": Prometheus alert DiskFull (critical) is firing',
+    'FAULT owner:DiskFull/6f2c0a1b2c3d4e5f: DiskFull has fired since 2026-11-17T07:50:00.000Z · Summary: "/data is 97% full" · Labels: acts="owner",grafana_folder="host" · Rule: http://grafana.example.invalid/alerting/grafana/disk-full/view',
     'FAULT claude-quota: cannot run: the secret at slots.0.token: op read failed (exit 1)',
   ]);
 

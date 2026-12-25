@@ -13,7 +13,10 @@ atc session from a local program named `stu-watch`.
   the same fault, and says when it began failing.
 - partial and removed: a check that still fails recovers each fault key it no longer sees, and a
   check the owner removes from the config recovers all its faults. Can't be driven: `run-watch`
-  writes one check, with one fault key, and never removes it.
+  writes the same three checks each pass, `verify-port` and two `alerts-grafana` checks. Each has at
+  most one fault key at a time, and that key stays the same while it fails: the stand-in Grafana
+  serves every pass of a run on one port, so two `--grafana down` passes in a row keep one
+  `verify-grafana-heartbeat` fault open.
 - quiet: a pass that finds the same faults as the last pass sends nothing, so stu never hears about
   one fault twice.
 - memory: the reported file holds each open fault from run to run, and the fault leaves it once stu
@@ -43,7 +46,9 @@ bun verify reported
 - The first `run-watch` opens the `verify-port` fault, and the second shows the quiet path: it sends
   no message.
 - `reported` shows the fault with nothing owed while it stays open, and without it after the
-  recovery. `inbox` shows the two messages from `stu-watch` at its end.
+  recovery. `inbox` shows the `verify-port` fault's two messages from `stu-watch` at its end.
+- These passes leave `--grafana` at `clear`, so a Grafana fault an earlier pass left open recovers
+  in the first one. Read only the `verify-port` messages.
 
 ## Gotchas
 

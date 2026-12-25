@@ -25,28 +25,38 @@ export function pickSummaryState(
     silence: {
       since,
       sendKey: reported.silence?.sendKey ?? buildSendKey('stu-watch', 'summary', findings.at),
+      ...(reported.silence?.partsTaken === undefined
+        ? {}
+        : { partsTaken: reported.silence.partsTaken }),
     },
   };
 }
 
-// The summary tells stu of each open fault, and that every other fault is gone.
+// The summary tells stu of each open fault, and that every other fault is gone. A notice keeps its
+// message owed, because the summary leaves notices out.
 function dropOwedMessages(reported: Reported): Reported {
   return Object.entries(reported.faults).reduce(
     (next, [key, fault]) =>
-      match(getFaultPhase(fault))
-        .with('opening', () => moveFault(next, key, { to: 'open' }))
-        .with('clearing', () => moveFault(next, key, { to: 'gone' }))
-        .with('open', 'gone', () => next)
-        .exhaustive(),
+      fault.isNotice === true
+        ? next
+        : match(getFaultPhase(fault))
+            .with('opening', () => moveFault(next, key, { to: 'open' }))
+            .with('clearing', () => moveFault(next, key, { to: 'gone' }))
+            .with('open', 'gone', () => next)
+            .exhaustive(),
     reported,
   );
 }
 
 function isAnyOwed(reported: Reported): boolean {
-  return Object.values(reported.faults).some((fault) => fault.owed !== null);
+  return Object.values(reported.faults).some(
+    (fault) => fault.owed !== null && fault.isNotice !== true,
+  );
 }
 
-// A fault keeps the line it opened with, which can be weeks old by now.
+// A fault keeps the line it opened with, which can be weeks old by now. A notice keeps its line, because
+// its owed message goes out under its first send key, and atc refuses a changed message under a key it
+// has run.
 function pickLatestLines(reported: Reported, findings: RunFindings): Reported {
   const seen = pickChanges({ faults: {}, lastRun: {} }, findings);
 
@@ -55,7 +65,9 @@ function pickLatestLines(reported: Reported, findings: RunFindings): Reported {
     faults: Object.fromEntries(
       Object.entries(reported.faults).map(([key, fault]) => [
         key,
-        { ...fault, line: findOwn(seen.faults, key)?.line ?? fault.line },
+        fault.isNotice === true
+          ? fault
+          : { ...fault, line: findOwn(seen.faults, key)?.line ?? fault.line },
       ]),
     ),
   };

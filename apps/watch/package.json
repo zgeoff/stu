@@ -6,7 +6,7 @@
   "type": "module",
   "dependencies": {
     "@stu/alerts-axiom": "workspace:*",
-    "@stu/alerts-prometheus": "workspace:*",
+    "@stu/alerts-grafana": "workspace:*",
     "@stu/faults": "workspace:*",
     "@stu/host-linux": "workspace:*",
     "@stu/model": "workspace:*",

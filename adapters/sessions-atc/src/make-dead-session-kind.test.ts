@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { createSessionsAtc } from './create-sessions-atc.ts';
 import { makeDeadSessionKind } from './make-dead-session-kind.ts';
 import { buildMockSessionDescriptor } from './test-utils/build-mock-session-descriptor.ts';
@@ -32,7 +33,7 @@ test('it sees one fault keyed by the session id for a session atc wants running 
 
   const kind = makeDeadSessionKind(createSessionsAtc(reader));
 
-  const faults = await kind({});
+  const faults = await kind({}, buildMockKindContext());
 
   expect(faults).toStrictEqual([
     {
@@ -46,7 +47,7 @@ test('it throws an unrecognized_keys issue that names an unknown param', async (
   const reader = buildStubAtcReader({ sessions: [] }, {});
   const kind = makeDeadSessionKind(createSessionsAtc(reader));
 
-  await expect(kind({ stuckMin: 30 })).rejects.toMatchObject({
+  await expect(kind({ stuckMin: 30 }, buildMockKindContext())).rejects.toMatchObject({
     issues: [
       {
         code: 'unrecognized_keys',
