@@ -138,7 +138,7 @@ test('it sends stu one message, from the heartbeat check, while Grafana is down'
 
   expect(ctx.texts()).toStrictEqual([
     expect.stringMatching(/^FAULT owner:DiskFull\/6f2c0a1b2c3d4e5f: /u),
-    "FAULT heartbeat:grafana: Grafana's alert list can't be read: grafana answered 503 for the alert list",
+    "FAULT heartbeat:grafana: Grafana answered 503 for the alert list, so no check can read Grafana's alerts",
   ]);
 });
 
@@ -265,7 +265,7 @@ test('it opens the cannot-run fault of the missed check when Grafana refuses its
   await ctx.runAt('2026-11-17T08:00:00Z');
 
   expect(ctx.texts()).toStrictEqual([
-    'FAULT missed: cannot run: grafana answered 401 for the alert state history',
+    'FAULT missed: cannot run: Grafana answered 401 for the alert state history',
   ]);
 });
 

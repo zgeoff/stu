@@ -40,7 +40,7 @@ test('it reports an unread alert list under grafana, and marks the heartbeat uns
   const faults = pickHeartbeatFaults(
     {
       kind: 'unread',
-      reason: 'grafana gave no answer for the alert list (TimeoutError)',
+      reason: 'Grafana gave no answer for the alert list (TimeoutError)',
       isDown: true,
     },
     ctx.atMs,
@@ -49,7 +49,7 @@ test('it reports an unread alert list under grafana, and marks the heartbeat uns
   expect(faults).toStrictEqual([
     {
       key: 'grafana',
-      line: "Grafana's alert list can't be read: grafana gave no answer for the alert list (TimeoutError)",
+      line: "Grafana gave no answer for the alert list (TimeoutError), so no check can read Grafana's alerts",
     },
     { key: 'heartbeat', isUnseen: true },
   ]);

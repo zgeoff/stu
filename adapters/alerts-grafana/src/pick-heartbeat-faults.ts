@@ -13,7 +13,7 @@ export function pickHeartbeatFaults(
 ): (Fault | UnseenFault)[] {
   if (read.kind === 'unread') {
     return [
-      { key: 'grafana', line: `Grafana's alert list can't be read: ${read.reason}` },
+      { key: 'grafana', line: `${read.reason}, so no check can read Grafana's alerts` },
       { key: 'heartbeat', isUnseen: true },
     ];
   }

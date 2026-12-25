@@ -30,7 +30,7 @@ export async function readGrafana<Schema extends z.ZodType>(
   if (!(response instanceof Response)) {
     return {
       kind: 'unread',
-      reason: `grafana gave no answer for ${read.what} (${toErrorName(response)})`,
+      reason: `Grafana gave no answer for ${read.what} (${toErrorName(response)})`,
       isDown: true,
     };
   }
@@ -40,7 +40,7 @@ export async function readGrafana<Schema extends z.ZodType>(
 
     return {
       kind: 'unread',
-      reason: `grafana answered ${response.status} for ${read.what}`,
+      reason: `Grafana answered ${response.status} for ${read.what}`,
       isDown: response.status >= 500,
     };
   }
@@ -51,7 +51,7 @@ export async function readGrafana<Schema extends z.ZodType>(
 
   return parsed.success
     ? { kind: 'read', value: parsed.data }
-    : { kind: 'unread', reason: `grafana gave no readable ${read.what}`, isDown: false };
+    : { kind: 'unread', reason: `Grafana gave no readable ${read.what}`, isDown: false };
 }
 
 function toErrorName(error: unknown): string {

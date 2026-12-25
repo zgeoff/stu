@@ -98,32 +98,23 @@ body in a kind's thrown message.
 | `alerts-axiom`    | each monitor's recent runs, from Axiom's API                           | the monitor's id, and `<id>:unseen` when the kind can't see it |
 | `quota-anthropic` | each Claude slot's unified rate-limit headers, from a 1-token request  | the slot's id in the config                                    |
 
-Each `alerts-grafana` check reads one part of what Grafana knows, which its `watch` param names. The
+Each `alerts-grafana` check reads one part of what Grafana knows, which its `watch` param names, and
+the
 [observability design in the cloud repo](https://github.com/zgeoff/cloud/blob/7f64d92c2ac825875e323da73bd075cda013a0fa/docs/design/observability-rework/alerting.md#the-stu-watcher)
-sets what each one reports. Each alert-list read leaves out silenced and inhibited alerts.
+sets what each part reports. The `path`, `owner` and `agent-backstop` checks open a fault for each
+firing alert they read, and the `agent` check opens a notice for each alert that started firing. The
+`heartbeat` check reports what stops every other check reading Grafana, and a `Heartbeat` alert that
+is missing or stale.
 
-| `watch`          | Opens a fault when                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `path`           | an alert in the `alert-path` folder, other than `Heartbeat`, fires                                                                                                 |
-| `owner`          | an `acts="owner"` alert fires                                                                                                                                      |
-| `agent-backstop` | an `acts="agent"` alert has fired for over 6 hours                                                                                                                 |
-| `agent`          | an `acts="agent"` alert starts firing; a notice, and the notices of one run reach stu in one message                                                               |
-| `heartbeat`      | Grafana's alert list can't be read, under `grafana`, or it holds no firing `Heartbeat` alert, or that alert's `scrapedAt` is over 5 minutes old, under `heartbeat` |
-| `missed`         | Grafana's alert state history holds an `owner` or `alert-path` episode that began after the check last read it, and has cleared; a notice                          |
-
-A fault's line carries the alert's summary, what's wrong, the first step, when it clears, its labels
-and a link to its rule, so stu can act without opening Grafana. The checks other than `heartbeat`
-run blind while the alert list can't be read. `missed` runs blind while Grafana gives no answer or
-fails on its own side, and throws on any other failed read, such as a refused token.
+`missed` runs blind while Grafana gives no answer or fails on its own side, and throws on any other
+failed read, such as a refused token.
 
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
-change of an alert's state, tagged with the alert's labels. Its window starts at the check's last
-run that returned faults, or an hour back on its first run, and at most a week back. An episode that
-began before that run was firing at it, so the `owner` and `path` checks told stu of it then. An
-episode counts when it began up to 30 seconds before that run, because Grafana writes a change a few
-seconds after the evaluation it stamps. The read reaches 5 minutes further back, so an episode stays
-in sight for a few runs and stu hears of it once. The check reads at most 5,000 changes, and says so
-in a notice when it hits that limit.
+change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
+`alert-path` episode that began after the check's last run that returned faults, and has cleared. An
+episode that began before that run was firing at it, so the `owner` and `path` checks told stu of it
+then. The read reaches further back than that run, so an episode stays in sight for a few runs and
+stu hears of it once.
 
 `alerts-axiom` counts a monitor as firing while its newest run left it `open`, and one open group is
 enough for a monitor that groups its results. The kind reads runs because Axiom's notifications
