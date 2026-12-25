@@ -118,7 +118,16 @@ alert, and stu hears of no production fault.
    Expect: one UID. When the command prints nothing, the rule is missing from that folder, and the
    `heartbeat` check reports it missing.
 
-4. Read the `Heartbeat` alert as the watcher reads it: firing, not silenced, not inhibited, and from
+4. Check that no other folder with rules shares the `alert-path` folder's title:
+
+   ```bash
+   curl -s -H "Authorization: Bearer $grafana_token" '<grafana_url>/api/prometheus/grafana/api/v1/rules?limit_alerts=0' | jq '[.data.groups[] | select(.file == "alert-path") | .folderUid] | unique | length'
+   ```
+
+   Expect: `1`. A higher count means another folder took the title, which hides the `Heartbeat` from
+   every check. Rename or remove the other folder before you go on.
+
+5. Read the `Heartbeat` alert as the watcher reads it: firing, not silenced, not inhibited, and from
    that rule:
 
    ```bash
@@ -127,9 +136,9 @@ alert, and stu hears of no production fault.
 
    Expect: one alert, whose `scrapedAt` annotation is a few minutes old at most.
 
-5. Replace each `alerts-prometheus` check with the six `alerts-grafana` checks, as step 5 of
+6. Replace each `alerts-prometheus` check with the six `alerts-grafana` checks, as step 5 of
    [Write the config](#write-the-config) says.
-6. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
+7. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
 
    Expect: `ExecMainStatus=0`.
 

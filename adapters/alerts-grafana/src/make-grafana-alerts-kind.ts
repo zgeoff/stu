@@ -106,7 +106,10 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
       .with('heartbeat', async () => {
         const read = await view;
 
-        return pickHeartbeatFaults(pickHeartbeats(read, trustedFolders), atMs, downKey);
+        return [
+          ...pickHeartbeatFaults(pickHeartbeats(read, trustedFolders), atMs, downKey),
+          ...(read.kind === 'read' ? pickTitleClashes(read.value.rules, trustedFolders) : []),
+        ];
       })
       .with('missed', () =>
         readMissedFaults(source, context, { rules: runReads.rules, trustedFolders, downKey }),
@@ -178,6 +181,21 @@ function pickHeartbeats(
     }))
     .with({ kind: 'unread' }, (unread) => unread)
     .exhaustive();
+}
+
+// The watches find the alert-path folder by its title, so another folder that takes the title of a
+// folder the heartbeat check trusts hides the Heartbeat and every alert-path alert; this says why.
+function pickTitleClashes(rules: RuleBook, trustedFolders: ReadonlySet<string>): Fault[] {
+  const clashed = new Set(
+    [...rules.values()]
+      .filter((rule) => rule.folder === null && trustedFolders.has(rule.folderUID))
+      .map((rule) => rule.folderUID),
+  );
+
+  return [...clashed].map((folderUID) => ({
+    key: `folder-title/${folderUID}`,
+    line: `another Grafana folder holds rules under the title of trusted folder ${folderUID}, so no check can find that folder's alerts by its title; rename or remove the other folder`,
+  }));
 }
 
 interface MissedReads {

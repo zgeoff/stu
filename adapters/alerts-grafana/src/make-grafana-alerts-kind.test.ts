@@ -201,6 +201,38 @@ test('it tells stu when the heartbeat is missing, and when its scrapedAt is over
   ]);
 });
 
+test('it tells stu why the Heartbeat is missing when another folder takes the alert-path title', async () => {
+  const ctx = setupTest(['heartbeat']);
+
+  ctx.stub.grafana.alerts = [ctx.heartbeat];
+
+  ctx.stub.grafana.rules = [
+    {
+      uid: 'rule-Heartbeat',
+      name: 'Heartbeat',
+      folder: 'alert-path',
+      folderUid: 'folder-alert-path',
+      labels: {},
+      annotations: {},
+    },
+    {
+      uid: 'rule-Scratch',
+      name: 'Scratch',
+      folder: 'alert-path',
+      folderUid: 'folder-scratch',
+      labels: {},
+      annotations: {},
+    },
+  ];
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toIncludeSameMembers([
+    "FAULT heartbeat:heartbeat: Grafana's alert list holds no firing Heartbeat alert, so Grafana may have stopped evaluating its rules",
+    "FAULT heartbeat:folder-title/folder-alert-path: another Grafana folder holds rules under the title of trusted folder folder-alert-path, so no check can find that folder's alerts by its title; rename or remove the other folder",
+  ]);
+});
+
 test('it sends stu one summary of the agent alerts that started since the last run', async () => {
   const ctx = setupTest(['agent', 'agent-backstop']);
 

@@ -155,7 +155,9 @@ title proves nothing, because anyone who can make a folder can give it a trusted
 Only someone who can edit a folder can put a rule in it, so an alert from another folder reaches stu
 with none of its rule's name, folder or text, and its fault key holds Grafana's fingerprint, or for
 `missed` the episode's hash, in place of the name. The checks still select alerts by folder title,
-and a title that two folders share selects neither folder's rules.
+and a title that two folders share selects neither folder's rules. The `heartbeat` check reports a
+title that another folder shares with a folder it trusts, because the shared title hides the
+`Heartbeat` and every `alert-path` alert.
 
 A trusted alert's guidance, such as its first step, is the rule's annotation as its author wrote it,
 from the rule list, because a value Grafana fills in comes from what the rule measures. The summary
@@ -225,9 +227,11 @@ stops. A notice whose message atc hasn't taken stays owed, even after its check 
 When stu may have missed messages for an hour or more, a run sends one summary in place of every
 message owed. The summary lists each fault that is open now, and says that every other fault has
 cleared. A fault that came and went in the silence gets no message of its own. The summary goes out
-in parts, each the size of a notice batch, and counts as taken only once atc takes every part. The
-summary leaves out notices, which stay owed, and the run sends them ahead of the summary, so a
-summary of many parts never uses up the run's sends before them.
+in parts, each the size of a notice batch, and counts as taken only once atc takes every part. Each
+part's key holds a hash of its text, and the reported file holds the keys of the parts atc took, so
+a run that atc stops partway leaves the next run only the parts still owed, and a part whose faults
+changed goes out again. The summary leaves out notices, which stay owed, and the run sends them
+ahead of the summary, so a summary of many parts never uses up the run's sends before them.
 
 A silence starts at the first send that fails, and ends when atc takes a message, or, when the
 silence owes a summary, when atc takes the summary. The reported file holds its start and the

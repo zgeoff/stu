@@ -1024,7 +1024,7 @@ test('it sends the summary of a long silence in parts that each fit a request at
   expect(ctx.file.state.silence).toBeUndefined();
 });
 
-test('it owes the whole summary again when atc refuses one of its parts', async () => {
+test('it sends only the parts of a summary atc has not taken on the next run', async () => {
   const ctx = setupTest();
 
   const faults = Array.from({ length: 60 }, (_, index) => ({
@@ -1046,8 +1046,50 @@ test('it owes the whole summary again when atc refuses one of its parts', async 
 
   await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
 
-  expect(notifier.sent).toHaveLength(2);
-  expect(ctx.file.state.silence?.sendKey).toBeString();
+  const next = buildStubNotifier([{ kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, next);
+
+  expect([
+    notifier.sent.map((message) => message.text.split('\n')[0]?.slice(-14)),
+    next.sent.map((message) => message.text.split('\n')[0]?.slice(-14)),
+    ctx.file.state.silence,
+  ]).toStrictEqual([['(part 1 of 2):', '(part 2 of 2):'], ['(part 2 of 2):'], undefined]);
+});
+
+test('it sends a part of a summary again when its faults changed after atc took it', async () => {
+  const ctx = setupTest();
+
+  const faults = Array.from({ length: 60 }, (_, index) => ({
+    key: `f${String(index)}`,
+    line: 'down',
+  }));
+
+  const kinds = { disk: makeStubKind([faults, faults, faults.slice(1)]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  await ctx.runAt(
+    '2026-11-17T08:00:00Z',
+    checks,
+    kinds,
+    buildStubNotifier([{ kind: 'failed', reason: 'atc down' }]),
+  );
+
+  await ctx.runAt(
+    '2026-11-17T09:30:00Z',
+    checks,
+    kinds,
+    buildStubNotifier([{ kind: 'sent' }, { kind: 'failed', reason: 'atc down' }]),
+  );
+
+  const next = buildStubNotifier([{ kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, next);
+
+  expect(next.sent.map((message) => message.text.includes('- disk:f1 '))).toStrictEqual([
+    true,
+    false,
+  ]);
 });
 
 test('it keeps every fault of a blind check and opens no cannot-run fault while another check reports the cause', async () => {

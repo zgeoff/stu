@@ -25,6 +25,9 @@ export function pickSummaryState(
     silence: {
       since,
       sendKey: reported.silence?.sendKey ?? buildSendKey('stu-watch', 'summary', findings.at),
+      ...(reported.silence?.partsTaken === undefined
+        ? {}
+        : { partsTaken: reported.silence.partsTaken }),
     },
   };
 }

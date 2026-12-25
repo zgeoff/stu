@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   CheckConfig,
   KindContext,
@@ -194,6 +195,9 @@ interface OwedSend {
 
   // one or more, sent in order; the send counts as taken once atc takes each
   readonly buildMessages: (reported: Reported) => OwedMessage[];
+
+  // the file after atc took the messages with these keys, whatever the send came to
+  readonly noteTaken: (reported: Reported, takenKeys: readonly string[]) => Reported;
   readonly pickStep: (reported: Reported, outcome: SendOutcome, triesLeft: number) => SendStep;
 }
 
@@ -207,7 +211,11 @@ async function writeOwedMessage(
   owed: OwedSend,
   triesLeft = MAX_TRIES,
 ): Promise<void> {
-  const outcome = await sendInOrder(run.notifier, owed.buildMessages(ledger.state));
+  const round = await sendInOrder(run.notifier, owed.buildMessages(ledger.state));
+
+  const outcome = round.outcome;
+
+  await writeChanges(run, ledger, owed.noteTaken(ledger.state, round.takenKeys));
 
   await match(owed.pickStep(ledger.state, outcome, triesLeft))
     .with({ kind: 'sent' }, async (sent) => {
@@ -232,33 +240,62 @@ async function writeOwedMessage(
     .exhaustive();
 }
 
-// The first outcome that atc didn't take, which ends the send, or sent once atc takes each message.
+interface SendRound {
+  readonly outcome: SendOutcome;
+  readonly takenKeys: readonly string[];
+}
+
+// The first outcome that atc didn't take, which ends the send, or sent once atc takes each message,
+// with the keys of the messages atc took before it.
 async function sendInOrder(
   notifier: Notifier,
   messages: readonly OwedMessage[],
-): Promise<SendOutcome> {
+): Promise<SendRound> {
+  const takenKeys: string[] = [];
+
   for (const message of messages) {
     const outcome = await notifier.send(message);
 
     if (outcome.kind !== 'sent') {
-      return outcome;
+      return { outcome, takenKeys };
     }
+
+    takenKeys.push(message.idempotencyKey);
   }
 
-  return { kind: 'sent' };
+  return { outcome: { kind: 'sent' }, takenKeys };
 }
 
 const SUMMARY: OwedSend = {
   key: 'summary',
 
-  // the first part keeps the summary's key, and each further part takes a key of its own from it
+  // A summary of one part keeps the summary's key. Each part of a longer one takes a key from it and
+  // a hash of its text, so a part whose faults changed since atc took it goes out again, and a run
+  // sends only the parts atc hasn't taken.
   buildMessages: (reported) => {
     const summary = requireSummaryKey(reported.silence);
+    const texts = formatSummaryMessages(reported, summary.since);
 
-    return formatSummaryMessages(reported, summary.since).map((text, index) => ({
-      text,
-      idempotencyKey: index === 0 ? summary.sendKey : `${summary.sendKey}/part-${index + 1}`,
-    }));
+    return texts
+      .map((text) => ({
+        text,
+        idempotencyKey: texts.length === 1 ? summary.sendKey : buildPartKey(summary.sendKey, text),
+      }))
+      .filter((message) => !summary.partsTaken.includes(message.idempotencyKey));
+  },
+  noteTaken: (reported, takenKeys) => {
+    const summary = requireSummaryKey(reported.silence);
+
+    return takenKeys.length === 0
+      ? reported
+      : {
+          ...reported,
+          silence: {
+            since: summary.since,
+            sendKey: summary.sendKey,
+            partsTaken: [...summary.partsTaken, ...takenKeys],
+          },
+        };
   },
   pickStep: pickSummaryStep,
 };
@@ -268,6 +305,10 @@ function buildRunSend(reported: Reported, send: RunSend): OwedSend {
     .with({ kind: 'summary' }, () => SUMMARY)
     .with({ kind: 'owed' }, (owed) => buildFaultSend(reported, owed.sendKey))
     .exhaustive();
+}
+
+function buildPartKey(sendKey: string, text: string): string {
+  return `${sendKey}/${createHash('sha256').update(text).digest('hex').slice(0, 16)}`;
 }
 
 // The faults that share a send key share its message, such as the notices a check opened in one
@@ -299,6 +340,7 @@ function buildFaultSend(reported: Reported, sendKey: string): OwedSend {
 
       return [{ text, idempotencyKey: first.sendKey }];
     },
+    noteTaken: (current) => current,
     pickStep: (current, outcome, triesLeft) => pickSendStep(current, keys, outcome, triesLeft),
   };
 }
