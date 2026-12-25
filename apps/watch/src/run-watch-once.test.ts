@@ -13,6 +13,7 @@ import { createAtcClient } from '@stu/notifier-atc';
 import { startStubAtc } from '@stu/notifier-atc/test-utils/start-stub-atc';
 import { createSecretsOp } from '@stu/secrets-op';
 import { readReported, writeDamagedCopy, writeReported } from '@stu/state-file';
+import { withFileLock } from '@zgeoff/std/with-file-lock';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { readWatchConfig } from './read-watch-config.ts';
@@ -98,6 +99,29 @@ test('it sends nothing new after a restart while the fault stays failing', async
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
     'FAULT tunnel:a:22: no answer from a:22',
   ]);
+});
+
+test('it checks nothing and sends nothing while another run holds the reported file', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+  const config = await readWatchConfig(configPath);
+
+  const released = Promise.withResolvers<undefined>();
+  const holder = withFileLock(`${config.statePath}.lock`, () => released.promise);
+
+  const result = await ctx.runAt(configPath, '2026-11-17T08:00:00Z', [
+    { key: 'a:22', line: 'no answer from a:22' },
+  ]);
+
+  released.resolve(undefined);
+
+  await holder;
+
+  expect(result.problems).toStrictEqual([
+    'another run of stu-watch holds the reported file, so this run checked nothing',
+  ]);
+
+  expect(ctx.atc.stored).toStrictEqual([]);
 });
 
 test('it sends one recovery after a restart when the fault cleared while the watcher was down', async () => {

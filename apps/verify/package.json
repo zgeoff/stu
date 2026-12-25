@@ -6,6 +6,7 @@
   "type": "module",
   "dependencies": {
     "@atcx/contract": "catalog:",
+    "@stu/alerts-grafana": "workspace:*",
     "@stu/model": "workspace:*",
     "@stu/notifier-atc": "workspace:*",
     "@stu/state-file": "workspace:*",

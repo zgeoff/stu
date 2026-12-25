@@ -883,6 +883,57 @@ test('it moves every notice of a send to the next key when atc answers rekey', a
   ]);
 });
 
+test('it keeps every notice of a send owed under the next key when the send after a rekey fails', async () => {
+  const ctx = setupTest();
+
+  const kinds = {
+    agent: makeStubKind([
+      [
+        { key: 'a', line: 'AgentThing started', isNotice: true },
+        { key: 'b', line: 'OtherThing started', isNotice: true },
+      ],
+    ]),
+  };
+
+  const notifier = buildStubNotifier([
+    { kind: 'rekey', reason: 'outcome_unknown' },
+    { kind: 'failed', reason: 'atc down' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', [{ id: 'agent', kind: 'agent' }], kinds, notifier);
+
+  const [first] = notifier.sent;
+
+  expect(
+    Object.values(ctx.file.state.faults).map((fault) => [fault.owed, fault.sendKey]),
+  ).toStrictEqual([
+    ['open', `${String(first?.idempotencyKey)}:2`],
+    ['open', `${String(first?.idempotencyKey)}:2`],
+  ]);
+});
+
+test('it splits the notices a check opens in one run into messages of at most 50', async () => {
+  const ctx = setupTest();
+
+  const notices = Array.from({ length: 51 }, (_, index) => ({
+    key: `n${String(index)}`,
+    line: `Thing${String(index)} fired and cleared`,
+    isNotice: true as const,
+  }));
+
+  const kinds = { missed: makeStubKind([notices]) };
+  const notifier = buildStubNotifier([{ kind: 'sent' }, { kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', [{ id: 'missed', kind: 'missed' }], kinds, notifier);
+
+  expect(notifier.sent.map((message) => message.text.split('\n')[0])).toStrictEqual([
+    'NOTICE missed, 50 of them:',
+    'NOTICE missed: Thing50 fired and cleared',
+  ]);
+
+  expect(new Set(notifier.sent.map((message) => message.idempotencyKey)).size).toBe(2);
+});
+
 test('it keeps every fault of a blind check and opens no cannot-run fault', async () => {
   const ctx = setupTest();
   const fault = { key: 'OwnerThing', line: 'OwnerThing is firing' };
@@ -957,6 +1008,29 @@ test('it resends an owed notice after a long silence with the line it first sent
   ]);
 
   expect(new Set(notices.map((message) => message.idempotencyKey)).size).toBe(1);
+});
+
+test('it holds owed notices back while atc refuses the summary of a long silence', async () => {
+  const ctx = setupTest();
+  const notice = { key: 'a', line: 'OwnerThing fired and cleared', isNotice: true as const };
+  const kinds = { missed: makeStubKind([[notice], [notice]]) };
+  const checks = [{ id: 'missed', kind: 'missed' }];
+
+  const notifier = buildStubNotifier([
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'failed', reason: 'atc down' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.map((message) => message.text.split(' ')[0])).toStrictEqual([
+    'NOTICE',
+    'SUMMARY',
+  ]);
+
+  expect(ctx.file.state.faults['missed:a']?.owed).toBe('open');
+  expect(ctx.file.state.silence?.sendKey).toBeString();
 });
 
 test('it leaves owed notices out of the summary after a long silence, and sends them once atc takes it', async () => {

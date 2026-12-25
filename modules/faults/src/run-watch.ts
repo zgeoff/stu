@@ -23,6 +23,7 @@ import type { SendStep } from './run/pick-send-step.ts';
 import { pickSummaryState } from './run/pick-summary-state.ts';
 import { pickSummaryStep } from './run/pick-summary-step.ts';
 import { moveSilence } from './state/move-silence.ts';
+import { pickLastSeen } from './state/pick-last-seen.ts';
 import { requireSummaryKey } from './state/require-summary-key.ts';
 
 export interface WatchRun {
@@ -168,14 +169,9 @@ function toErrorText(error: unknown): string {
 }
 
 function buildKindContext(run: WatchRun, checkID: string): KindContext {
-  const held = run.state.lastSeen === undefined ? undefined : findOwn(run.state.lastSeen, checkID);
-  const lastSeen = held === undefined ? findOwn(run.state.lastRun, checkID) : held;
+  const lastSeen = pickLastSeen(run.state, checkID);
 
-  return {
-    at: run.at,
-    lastSeenAt:
-      lastSeen === undefined || lastSeen === null ? null : Temporal.Instant.from(lastSeen),
-  };
+  return { at: run.at, lastSeenAt: lastSeen === null ? null : Temporal.Instant.from(lastSeen) };
 }
 
 function collectCheckIDs(run: WatchRun): string[] {

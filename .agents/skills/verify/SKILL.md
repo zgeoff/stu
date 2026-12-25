@@ -89,10 +89,10 @@ These hold for every feature, so keep them here and out of each map. The help ma
   `--port closed` leaves the port shut, so the check fails. `--port open` listens on the port for
   that pass, so the check passes.
 - Each `run-watch` also runs two `alerts-grafana` checks, `verify-grafana-owner` and
-  `verify-grafana-heartbeat`, against a stand-in Grafana that serves for that pass only. Its fresh
-  `Heartbeat` alert keeps the heartbeat check passing. `--grafana firing` adds an owner alert,
-  `--grafana down` answers every request with a 503, and `--grafana clear`, the default, serves the
-  `Heartbeat` alert alone.
+  `verify-grafana-heartbeat`, against a stand-in Grafana that serves for that pass only, on a port
+  other than the probe port. Its fresh `Heartbeat` alert keeps the heartbeat check passing.
+  `--grafana firing` adds an owner alert, `--grafana down` answers every request with a 503, and
+  `--grafana clear`, the default, serves the `Heartbeat` alert alone.
 - The watcher keeps what it told stu in its reported file, in the run's folder, so each pass starts
   from what the passes before it left. Run `bun verify up --restart` for an empty file and an empty
   inbox.

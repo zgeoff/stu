@@ -11,6 +11,7 @@ import { openRunAtc } from './run/open-run-atc.ts';
 import { RUN_ENDPOINTS_SCHEMA } from './run/run-endpoints-schema.ts';
 import { REPORTED_FILE } from './watch/build-watch-config.ts';
 import { runWatch } from './watch/run-watch.ts';
+import { serveStandInGrafana } from './watch/serve-stand-in-grafana.ts';
 
 export function createVerifyRegistry(): Wringer {
   return createWringer({ name: 'stu-verify' })
@@ -37,7 +38,8 @@ export function createVerifyRegistry(): Wringer {
           port: input.port,
           grafana: input.grafana,
           path: process.env['PATH'] ?? '',
-          clock: systemClock,
+          serveGrafana: (scenario, probePort) =>
+            serveStandInGrafana(systemClock, scenario, probePort),
         }),
     })
     .command({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import type { GrafanaAlert, GrafanaRead, GrafanaSource } from '../types.ts';
+import { GRAFANA_ROUTES } from './grafana-routes.ts';
 import { readGrafana } from './read-grafana.ts';
-import type { GrafanaAlert, GrafanaRead, GrafanaSource } from './types.ts';
 
 const ALERT = z.looseObject({
   labels: z.record(z.string(), z.string()),
@@ -26,7 +27,7 @@ export function readAlertList(
 
   return readGrafana(
     source,
-    { path: '/api/alertmanager/grafana/api/v2/alerts', query, what: 'the alert list' },
+    { path: GRAFANA_ROUTES.alertList, query, what: 'the alert list' },
     ALERT_LIST,
   );
 }

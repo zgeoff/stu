@@ -78,6 +78,32 @@ A config with a top-level `atc` block fails to load, and a check with `opService
 
    Expect: `ExecMainStatus=0`, and stu gets no new message.
 
+## Move from the alerts-prometheus checks
+
+The watcher has no `alerts-prometheus` kind, so each check of that kind opens its cannot-run fault.
+Move to Grafana only once Grafana holds the alert rules. Before that, the Grafana checks read no
+alert, and stu hears of no production fault.
+
+1. Check that the cloud repo's Grafana alert rule groups are deployed, the `Heartbeat` rule among
+   them.
+
+   Expect: Grafana's alert rules page lists each group.
+
+2. Read the `Heartbeat` alert with the watcher's own Viewer token, with Grafana's tailnet URL in
+   place of `<grafana_url>` and the token's reference in place of `<token_reference>`:
+
+   ```bash
+   curl -s -H "Authorization: Bearer $(op read '<token_reference>')" '<grafana_url>/api/alertmanager/grafana/api/v2/alerts?filter=alertname%3D%22Heartbeat%22'
+   ```
+
+   Expect: one alert, whose `scrapedAt` annotation is a few minutes old at most.
+
+3. Replace each `alerts-prometheus` check with the six `alerts-grafana` checks, as step 5 of
+   [Write the config](#write-the-config) says.
+4. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
+
+   Expect: `ExecMainStatus=0`.
+
 ## Install the timer
 
 The service file runs the watcher from `~/stu`. When your clone is elsewhere, set `WorkingDirectory`

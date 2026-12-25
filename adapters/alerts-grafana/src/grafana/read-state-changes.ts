@@ -1,7 +1,8 @@
 import { match } from 'ts-pattern';
 import { z } from 'zod';
+import type { GrafanaRead, GrafanaSource, StateChange } from '../types.ts';
+import { GRAFANA_ROUTES } from './grafana-routes.ts';
 import { readGrafana } from './read-grafana.ts';
-import type { GrafanaRead, GrafanaSource, StateChange } from './types.ts';
 
 // Grafana's annotations backend keeps each alert state change as an annotation, tagged with the
 // alert instance's labels.
@@ -38,7 +39,7 @@ export async function readStateChanges(
 
   const read = await readGrafana(
     source,
-    { path: '/api/annotations', query, what: 'the alert state history' },
+    { path: GRAFANA_ROUTES.stateHistory, query, what: 'the alert state history' },
     ANNOTATIONS,
   );
 

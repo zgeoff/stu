@@ -42,12 +42,13 @@ function parseTags(tags: readonly string[]): Map<string, string> {
 }
 
 // The owner's alerts and the alert path's, which stu hears of as they fire. The heartbeat fires
-// always, so a gap in it is no episode.
+// always, so a gap in it is no episode, and the agent check tells stu of an agent alert as it starts.
 function isWatched(labels: ReadonlyMap<string, string>): boolean {
-  return (
-    labels.get('acts') === 'owner' ||
-    (labels.get('grafana_folder') === 'alert-path' && labels.get('alertname') !== 'Heartbeat')
-  );
+  if (labels.get('alertname') === 'Heartbeat' || labels.get('acts') === 'agent') {
+    return false;
+  }
+
+  return labels.get('acts') === 'owner' || labels.get('grafana_folder') === 'alert-path';
 }
 
 interface AlertInstance {

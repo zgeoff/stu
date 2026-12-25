@@ -3,6 +3,7 @@ import { P, match } from 'ts-pattern';
 import { findOwn } from '../find-own.ts';
 import { getFaultPhase } from '../state/get-fault-phase.ts';
 import { moveFault } from '../state/move-fault.ts';
+import { pickLastSeen } from '../state/pick-last-seen.ts';
 
 // What a due check came to on this run. A check that wasn't due has no outcome.
 export type CheckOutcome =
@@ -83,19 +84,23 @@ function pickRanChanges(
     .filter(([key, fault]) => fault.check === ran.check && !seen.has(key) && !unseen.has(key))
     .reduce((next, [key]) => pickClearIfOpen(next, key), reported);
 
-  return [...seen]
-    .filter(([key]) => findOwn(cleared.faults, key) === undefined)
-    .reduce(
-      (next, [key, fault]) =>
-        moveFault(next, key, {
-          to: 'opening',
-          check: ran.check,
-          line: fault.line,
-          since: at,
-          ...(fault.isNotice === true ? { isNotice: true } : {}),
-        }),
-      cleared,
-    );
+  const opened = [...seen].filter(([key]) => findOwn(cleared.faults, key) === undefined);
+
+  const batches = pickNoticeBatches(
+    opened.flatMap(([, fault]) => (fault.isNotice === true ? [fault.line] : [])),
+  );
+
+  return opened.reduce(
+    (next, [key, fault]) =>
+      moveFault(next, key, {
+        to: 'opening',
+        check: ran.check,
+        line: fault.line,
+        since: at,
+        ...(fault.isNotice === true ? { isNotice: true, batch: batches.shift() ?? 0 } : {}),
+      }),
+    cleared,
+  );
 }
 
 // A fault whose open stu may not have yet keeps owing it: its recovery waits for atc to take the
@@ -111,6 +116,37 @@ function pickClearIfOpen(reported: Reported, key: string): Reported {
     .exhaustive();
 }
 
+// atc refuses a request past a mebibyte, so the notices a check opens in one run share a message
+// only up to these limits, and each further batch gets a message and a send key of its own.
+const NOTICES_PER_MESSAGE = 50;
+const NOTICE_CHARS_PER_MESSAGE = 256_000;
+
+// The batch of each notice line, in order.
+function pickNoticeBatches(lines: readonly string[]): number[] {
+  const batches: number[] = [];
+  let batch = 0;
+  let count = 0;
+  let chars = 0;
+
+  for (const line of lines) {
+    if (
+      count === NOTICES_PER_MESSAGE ||
+      (count > 0 && chars + line.length > NOTICE_CHARS_PER_MESSAGE)
+    ) {
+      batch += 1;
+      count = 0;
+      chars = 0;
+    }
+
+    batches.push(batch);
+
+    count += 1;
+    chars += line.length;
+  }
+
+  return batches;
+}
+
 function pickLastRun(reported: Reported, findings: RunFindings): Reported {
   const kept = Object.entries(reported.lastRun).filter(([check]) =>
     findings.checkIDs.includes(check),
@@ -124,6 +160,8 @@ function pickLastRun(reported: Reported, findings: RunFindings): Reported {
         findings.checkIDs.includes(check) &&
         !findings.outcomes.some((outcome) => outcome.check === check),
     ),
+
+    // a check that runs and can't look keeps the time it last could
     ...findings.outcomes
       .filter((outcome) => outcome.kind !== 'ran')
       .map((outcome) => [outcome.check, pickLastSeen(reported, outcome.check)] as const),
@@ -136,11 +174,4 @@ function pickLastRun(reported: Reported, findings: RunFindings): Reported {
     lastRun: Object.fromEntries([...kept, ...ranNow]),
     ...(Object.keys(lastSeen).length === 0 ? {} : { lastSeen }),
   };
-}
-
-// A check that runs and can't look keeps the time it last could.
-function pickLastSeen(reported: Reported, check: string): string | null {
-  const held = reported.lastSeen === undefined ? undefined : findOwn(reported.lastSeen, check);
-
-  return held === undefined ? (findOwn(reported.lastRun, check) ?? null) : held;
 }

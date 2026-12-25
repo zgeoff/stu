@@ -1,5 +1,5 @@
 import type { WatchConfig } from '@stu/model';
-import { STAND_IN_GRAFANA_TOKEN } from './answer-stand-in-grafana.ts';
+import { STAND_IN_GRAFANA_TOKEN } from './build-stand-in-grafana.ts';
 
 // The watcher reads statePath relative to its config, which run-watch writes in the run's folder.
 export const REPORTED_FILE = 'stu-watch.reported.json';

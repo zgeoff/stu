@@ -4,11 +4,11 @@ The watcher tells stu when something of the owner's breaks, and again when it re
 message when a fault opens and one when it clears, unless the watcher resends a message after atc
 has forgotten its key, as [Sending each change once](#sending-each-change-once) says, or sends one
 summary in their place, as [After a long silence](#after-a-long-silence) says. A notice, such as an
-alert that fired and cleared between two runs, reaches stu once and never clears, as
-[Notices](#notices) says. stu gets no message when nothing changed. The watcher remembers what stu
-has heard in one JSON file, the reported file, so a restart repeats no message that the watcher
-knows stu got. Each message that the systemd service sends reaches stu through atc as a message from
-a local program named `stu-watch`.
+alert that fired and cleared between two runs, gets one message and no recovery, as
+[Notices](#notices) says, with the same exception for a resend. stu gets no message when nothing
+changed. The watcher remembers what stu has heard in one JSON file, the reported file, so a restart
+repeats no message that the watcher knows stu got. Each message that the systemd service sends
+reaches stu through atc as a message from a local program named `stu-watch`.
 
 [The overview](./overview.md) shows where the watcher runs and what it talks to.
 
@@ -38,8 +38,9 @@ recovery.
 
 A kind that can't look, while another check tells stu why, runs blind. A blind run keeps every fault
 of its check as it is, opens nothing, and opens no cannot-run fault, so one cause reaches stu once.
-The `alerts-grafana` checks run blind while the `heartbeat` check reports that Grafana's alert list
-can't be read.
+Each `alerts-grafana` check also reads the `Heartbeat` alert. It runs blind only while that read
+fails too, so the `heartbeat` check tells stu the cause. When the `Heartbeat` read works, a check
+whose own read fails throws.
 
 Each kind gets the time of the run and the time of its check's last run that returned faults. That
 second time skips runs that threw or ran blind, so a kind that reads what happened since, such as
@@ -92,32 +93,37 @@ its source, so the engine opens the check's cannot-run fault and reports none of
 as recovered. The engine sends a thrown message to stu, so never put a token, a URL or a response
 body in a kind's thrown message.
 
-| Kind              | Reads                                                                  | Fault key                                                      |
-| ----------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `alerts-grafana`  | Grafana's alert list, or its alert state history, by the `watch` param | the alert's name and Grafana's fingerprint of its labels       |
-| `alerts-axiom`    | each monitor's recent runs, from Axiom's API                           | the monitor's id, and `<id>:unseen` when the kind can't see it |
-| `quota-anthropic` | each Claude slot's unified rate-limit headers, from a 1-token request  | the slot's id in the config                                    |
+| Kind              | Reads                                                                  | Fault key                                                                                     |
+| ----------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `alerts-grafana`  | Grafana's alert list, or its alert state history, by the `watch` param | an alert's name and Grafana's fingerprint; `grafana` or `heartbeat` for the `heartbeat` check |
+| `alerts-axiom`    | each monitor's recent runs, from Axiom's API                           | the monitor's id, and `<id>:unseen` when the kind can't see it                                |
+| `quota-anthropic` | each Claude slot's unified rate-limit headers, from a 1-token request  | the slot's id in the config                                                                   |
 
 Each `alerts-grafana` check reads one part of what Grafana knows, which its `watch` param names, and
 the
 [observability design in the cloud repo](https://github.com/zgeoff/cloud/blob/7f64d92c2ac825875e323da73bd075cda013a0fa/docs/design/observability-rework/alerting.md#the-stu-watcher)
-sets what each part reports. The `path`, `owner` and `agent-backstop` checks open a fault for each
-firing alert they read, and the `agent` check opens a notice for each alert that started firing
-since its last run. The `heartbeat` check reports what stops every other check reading Grafana, and
-a `Heartbeat` alert that is missing or stale.
+sets what each part reports:
 
-`missed` runs blind only while the alert list can't be read either, so the `heartbeat` check reports
-the cause. It throws on any other failed read of the state history, such as a refused token or a
-history that fails while the alert list answers.
+- `owner` opens a fault for each firing alert it reads.
+- `path` opens a fault for each firing alert it reads, except the `Heartbeat` alert.
+- `agent-backstop` opens a fault for an agent alert only once the alert has fired for longer than
+  the design's backstop allows.
+- `agent` opens a notice for each alert that started firing after its check's last run that returned
+  faults, less the lag Grafana takes to write an alert. Its first run reports every firing agent
+  alert.
+- `heartbeat` reports what stops every other check reading Grafana, such as a refused token, and a
+  `Heartbeat` alert that is missing or stale.
 
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
 `alert-path` episode that began after the check's last run that returned faults, and has cleared. An
-episode that began before that run was firing at it, so the `owner` and `path` checks told stu of it
-then. An alert that its rule keeps firing, which Grafana marks `Recovering`, has not cleared. When
-that run lies further back than the check reads, a notice tells stu which span it didn't read. The
-read reaches further back than that run, so an episode stays in sight for a few runs and stu hears
-of it once.
+episode that began well before that run was firing at it, so the `owner` and `path` checks told stu
+of it then. The check also counts episodes that began within Grafana's write lag before that run, so
+an episode that started and cleared just before a run reaches stu, and one that the live checks also
+saw can reach stu twice. Each episode's key holds its start, so stu hears of it once from `missed`.
+
+An alert that its rule keeps firing, which Grafana marks `Recovering`, has not cleared. When that
+run lies further back than the check reads, a notice tells stu which span it didn't read.
 
 `alerts-axiom` counts a monitor as firing while its newest run left it `open`, and one open group is
 enough for a monitor that groups its results. The kind reads runs because Axiom's notifications
@@ -169,9 +175,11 @@ time.
 
 A kind marks a fault as a notice when it reports something that happened, such as an alert that
 fired and cleared, and has nothing to recover from. The notices that one check opens in one run
-share one send key, so stu gets one `NOTICE` message that lists them. A notice stays in the reported
-file, silent, while its check keeps returning it, and leaves with no message once the check stops. A
-notice whose message atc hasn't taken stays owed, even after its check stops returning it.
+share one send key, so stu gets one `NOTICE` message that lists them. A run that opens more notices
+than one message holds splits them into batches, each under its own send key, because atc refuses a
+request past a fixed size. A notice stays in the reported file, silent, while its check keeps
+returning it, and leaves with no message once the check stops. A notice whose message atc hasn't
+taken stays owed, even after its check stops returning it.
 
 ## After a long silence
 
@@ -190,6 +198,10 @@ after each send that atc takes. A run killed between a send and its save leaves 
 the next run's resend settles it, as the next section describes.
 
 ## The watcher's own files
+
+A run holds a lock on a file beside the reported file while it reads, sends and saves. A run that
+finds the lock held checks nothing and sends nothing, so two runs never send the same change or
+overwrite each other's saves.
 
 A run needs its config to know whom to tell, and its reported file to know what it has told. Each
 file has a check of its own, under an id that starts with `stu-watch.`, which no config can hold.

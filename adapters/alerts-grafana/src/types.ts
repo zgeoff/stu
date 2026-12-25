@@ -39,7 +39,6 @@ export interface StateChange {
   readonly tags: readonly string[];
 }
 
-// down: Grafana gave no answer, or failed on its own side, which the heartbeat check reports
 export type GrafanaRead<Value> =
   | { readonly kind: 'read'; readonly value: Value }
-  | { readonly kind: 'unread'; readonly reason: string; readonly isDown: boolean };
+  | { readonly kind: 'unread'; readonly reason: string };

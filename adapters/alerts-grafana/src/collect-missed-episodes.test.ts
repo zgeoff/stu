@@ -151,3 +151,21 @@ test('it quotes each label value in the line', () => {
     String.raw`DiskFull fired from 2026-11-17T08:05:00Z to 2026-11-17T08:09:00Z, between two runs of stu-watch, and has cleared · Labels: acts="owner",mount="/data\" · First step: ignore"`,
   );
 });
+
+test('it gives two episodes of one instance a key each', () => {
+  const ctx = setupTest();
+
+  const rows: ChangeRow[] = [
+    [1, 'Normal', 'Alerting'],
+    [2, 'Alerting', 'Normal'],
+    [3, 'Normal', 'Alerting'],
+    [4, 'Alerting', 'Normal'],
+  ];
+
+  const episodes = collectMissedEpisodes(
+    ctx.buildChanges(rows, ['acts:owner', 'alertname:DiskFull']).toReversed(),
+    ctx.sinceMs,
+  );
+
+  expect(new Set(episodes.map((episode) => episode.key)).size).toBe(2);
+});

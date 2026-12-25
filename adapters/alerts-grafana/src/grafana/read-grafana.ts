@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { GrafanaRead, GrafanaSource } from './types.ts';
+import type { GrafanaRead, GrafanaSource } from '../types.ts';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -31,7 +31,6 @@ export async function readGrafana<Schema extends z.ZodType>(
     return {
       kind: 'unread',
       reason: `Grafana gave no answer for ${read.what} (${toErrorName(response)})`,
-      isDown: true,
     };
   }
 
@@ -41,7 +40,6 @@ export async function readGrafana<Schema extends z.ZodType>(
     return {
       kind: 'unread',
       reason: `Grafana answered ${response.status} for ${read.what}`,
-      isDown: response.status >= 500,
     };
   }
 
@@ -51,7 +49,7 @@ export async function readGrafana<Schema extends z.ZodType>(
 
   return parsed.success
     ? { kind: 'read', value: parsed.data }
-    : { kind: 'unread', reason: `Grafana gave no readable ${read.what}`, isDown: false };
+    : { kind: 'unread', reason: `Grafana's answer for ${read.what} can't be read` };
 }
 
 function toErrorName(error: unknown): string {

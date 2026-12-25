@@ -148,3 +148,40 @@ test('it refuses to drop an open fault that owes stu its recovery', () => {
     `fault ${key} owes stu its recovery`,
   );
 });
+
+test('it refuses to clear an open notice, which owes stu no recovery', () => {
+  const key = 'agent:a';
+
+  const opening = moveFault({ faults: {}, lastRun: {} }, key, {
+    to: 'opening',
+    check: 'agent',
+    line: 'AgentThing started',
+    since: '2026-11-17T08:00:00.000Z',
+    isNotice: true,
+  });
+
+  expect(() => moveFault(moveFault(opening, key, { to: 'open' }), key, { to: 'clearing' })).toThrow(
+    `notice ${key} owes stu no recovery`,
+  );
+});
+
+test('it gives each batch of the notices that one check opens at one time its own send key', () => {
+  const since = '2026-11-17T08:00:00.000Z';
+
+  const opened = [0, 0, 1].reduce<Reported>(
+    (file, batch, index) =>
+      moveFault(file, `agent:${String(index)}`, {
+        to: 'opening',
+        check: 'agent',
+        line: 'AgentThing started',
+        since,
+        isNotice: true,
+        batch,
+      }),
+    { faults: {}, lastRun: {} },
+  );
+
+  const keys = Object.values(opened.faults).map((fault) => fault.sendKey);
+
+  expect([keys[0] === keys[1], keys[1] === keys[2]]).toStrictEqual([true, false]);
+});

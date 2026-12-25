@@ -2,11 +2,11 @@ import type { BlindRun, Fault, FetchHTTP, Kind, KindContext, KindResult } from '
 import { match } from 'ts-pattern';
 import { z } from 'zod';
 import { collectMissedEpisodes } from './collect-missed-episodes.ts';
+import { readAlertList } from './grafana/read-alert-list.ts';
+import { readStateChanges } from './grafana/read-state-changes.ts';
 import { pickAlertFaults } from './pick-alert-faults.ts';
 import { pickHeartbeatFaults } from './pick-heartbeat-faults.ts';
-import { readAlertList } from './read-alert-list.ts';
-import { readStateChanges } from './read-state-changes.ts';
-import type { GrafanaSource } from './types.ts';
+import type { GrafanaAlert, GrafanaRead, GrafanaSource } from './types.ts';
 
 const GRAFANA_PARAMS = z.strictObject({
   grafanaURL: z.url(),
@@ -30,8 +30,6 @@ const ALERT_MATCHERS = {
   agent: ['acts="agent"'],
   heartbeat: ['alertname="Heartbeat"', 'grafana_folder="alert-path"'],
 } as const;
-
-const BLIND: BlindRun = { isBlind: true };
 
 // Grafana hands an alert to its alert list a few seconds after the evaluation it stamps, so an alert
 // that started just before the last run may have been out of sight then.
@@ -58,9 +56,11 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
       })
       .with('missed', () => readMissedFaults(source, context))
       .with('path', 'owner', 'agent-backstop', 'agent', async (watch) => {
-        const read = await readAlertList(source, ALERT_MATCHERS[watch]);
+        const [read, heartbeat] = await Promise.all([
+          readAlertList(source, ALERT_MATCHERS[watch]),
+          readAlertList(source, ALERT_MATCHERS.heartbeat),
+        ]);
 
-        // The heartbeat check reports an alert list that can't be read.
         return match(read)
           .returnType<KindResult>()
           .with({ kind: 'read' }, (alerts) =>
@@ -72,7 +72,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
                   : context.lastSeenAt.epochMilliseconds - WRITE_LAG_MS,
             }),
           )
-          .with({ kind: 'unread' }, () => BLIND)
+          .with({ kind: 'unread' }, (unread) => pickBlindOrThrow(unread.reason, heartbeat))
           .exhaustive();
       })
       .exhaustive();
@@ -86,10 +86,6 @@ const FIRST_LOOK_BACK_MS = 60 * 60_000;
 
 // A PC off for longer than this hears only of the latest week.
 const MAX_LOOK_BACK_MS = 7 * 24 * 60 * 60_000;
-
-// The read reaches this far before the window, so an episode stays in sight for a few runs and its
-// notice is held, not sent again.
-const HOLD_MS = 5 * 60_000;
 const MAX_CHANGES = 5000;
 
 async function readMissedFaults(source: GrafanaSource, context: KindContext): Promise<KindResult> {
@@ -97,47 +93,39 @@ async function readMissedFaults(source: GrafanaSource, context: KindContext): Pr
   const lastSeenMs = context.lastSeenAt?.epochMilliseconds ?? null;
   const sinceMs = Math.max(lastSeenMs ?? atMs - FIRST_LOOK_BACK_MS, atMs - MAX_LOOK_BACK_MS);
 
-  const read = await readStateChanges(source, {
-    fromMs: sinceMs - HOLD_MS,
-    toMs: atMs,
-    limit: MAX_CHANGES,
-  });
+  // An episode counts when it began after this, the last read less Grafana's lag.
+  const countFromMs = sinceMs - WRITE_LAG_MS;
 
-  const result = await match(read)
-    .returnType<Promise<KindResult>>()
-    .with({ kind: 'unread' }, (unread) => readHistoryOutage(source, unread.reason, unread.isDown))
+  const [read, heartbeat] = await Promise.all([
+    readStateChanges(source, { fromMs: countFromMs, toMs: atMs, limit: MAX_CHANGES }),
+    readAlertList(source, ALERT_MATCHERS.heartbeat),
+  ]);
+
+  return match(read)
+    .returnType<KindResult>()
+    .with({ kind: 'unread' }, (unread) => pickBlindOrThrow(unread.reason, heartbeat))
     .with({ kind: 'read' }, (history) => {
-      const episodes = collectMissedEpisodes(history.value, sinceMs - WRITE_LAG_MS);
       const isCut = history.value.length >= MAX_CHANGES;
-      const readFromMs = sinceMs - WRITE_LAG_MS;
-      const isClipped = lastSeenMs !== null && lastSeenMs < readFromMs;
+      const isClipped = lastSeenMs !== null && lastSeenMs < countFromMs;
 
-      return Promise.resolve([
-        ...episodes,
-        ...(isCut ? [buildCutNotice(sinceMs)] : []),
-        ...(isClipped ? [buildClipNotice(lastSeenMs, readFromMs)] : []),
-      ]);
+      return [
+        ...collectMissedEpisodes(history.value, countFromMs),
+        ...(isCut ? [buildCutNotice(countFromMs)] : []),
+        ...(isClipped ? [buildClipNotice(lastSeenMs, countFromMs)] : []),
+      ];
     })
     .exhaustive();
-
-  return result;
 }
 
-// While Grafana is down, the heartbeat check reports it, and the window waits for Grafana to come
-// back. When the alert list still answers, nothing else reports the state history, so the check
-// throws.
-async function readHistoryOutage(
-  source: GrafanaSource,
+const BLIND: BlindRun = { isBlind: true };
+
+// A check that can't read Grafana runs blind while the heartbeat check can't read it either, because
+// the heartbeat check then tells stu why. Otherwise nothing else tells stu, so the check throws.
+function pickBlindOrThrow(
   reason: string,
-  isDown: boolean,
-): Promise<KindResult> {
-  if (!isDown) {
-    throw new Error(reason);
-  }
-
-  const alerts = await readAlertList(source, ALERT_MATCHERS.heartbeat);
-
-  return match(alerts)
+  heartbeat: GrafanaRead<readonly GrafanaAlert[]>,
+): KindResult {
+  return match(heartbeat)
     .returnType<KindResult>()
     .with({ kind: 'unread' }, () => BLIND)
     .with({ kind: 'read' }, () => {

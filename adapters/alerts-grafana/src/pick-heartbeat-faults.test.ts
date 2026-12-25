@@ -42,7 +42,6 @@ test('it reports an unread alert list under grafana, and marks the heartbeat uns
     {
       kind: 'unread',
       reason: 'Grafana gave no answer for the alert list (TimeoutError)',
-      isDown: true,
     },
     ctx.atMs,
   );

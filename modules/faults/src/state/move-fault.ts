@@ -14,8 +14,10 @@ export type FaultMove =
       readonly line: string;
       readonly since: string;
 
-      // the notices a check opens in one run share one send key, so stu gets one message
+      // the notices a check opens in one run share one send key for each batch, so stu gets one
+      // message for each batch
       readonly isNotice?: true;
+      readonly batch?: number;
     }
   | { readonly to: 'open' }
   | { readonly to: 'clearing' }
@@ -48,7 +50,7 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
                 since: opening.since,
                 isNotice: true as const,
                 owed: 'open' as const,
-                sendKey: buildSendKey(opening.check, 'notice', opening.since),
+                sendKey: buildSendKey(formatNoticeBatch(opening), 'notice', opening.since),
               }
             : {
                 check: opening.check,
@@ -68,6 +70,8 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
     }))
     .with({ to: 'clearing' }, () => {
       const fault = requireHeld(held);
+
+      invariant(fault.isNotice !== true, `notice ${key} owes stu no recovery`);
 
       return {
         ...reported,
@@ -112,6 +116,13 @@ const FAULT_MOVES: Readonly<Record<FaultPhase, readonly FaultMove['to'][]>> = {
 
 function canMoveFault(from: FaultPhase, to: FaultMove['to']): boolean {
   return FAULT_MOVES[from].includes(to);
+}
+
+// The first batch keeps the check's own key, as a single message has.
+function formatNoticeBatch(opening: Extract<FaultMove, { to: 'opening' }>): string {
+  return opening.batch === undefined || opening.batch === 0
+    ? opening.check
+    : `${opening.check}#${String(opening.batch)}`;
 }
 
 function requireHeld(fault: ReportedFault | undefined): ReportedFault {
