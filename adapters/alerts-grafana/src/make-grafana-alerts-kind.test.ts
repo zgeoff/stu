@@ -518,7 +518,10 @@ test("it gives up on a Grafana that hangs once the watcher's clock passes the re
     fetch: (_url, init) =>
       new Promise((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => {
-          reject(init.signal?.reason);
+          const reason: unknown = init.signal?.reason;
+          const error = reason instanceof Error ? reason : new Error('aborted');
+
+          reject(error);
         });
       }),
     clock,
