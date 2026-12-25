@@ -1,7 +1,7 @@
 import type { GrafanaRule, RuleBook } from './types.ts';
 
-// Grafana's rules by UID. A folder title or path that two folders share places neither folder's
-// rules, because an alert's folder label holds only that title.
+// Grafana's rules by UID. The watches select alert-path alerts by folder title, so a title or path
+// that two folders share places neither folder's rules there.
 export function buildRuleBook(rules: readonly GrafanaRule[]): RuleBook {
   const folderUIDs = Map.groupBy(rules, (rule) => rule.folder);
 
@@ -14,6 +14,7 @@ export function buildRuleBook(rules: readonly GrafanaRule[]): RuleBook {
         {
           name: rule.name,
           folder: uids.size === 1 ? rule.folder : null,
+          folderUID: rule.folderUID,
           labels: rule.labels,
           annotations: rule.annotations,
         },

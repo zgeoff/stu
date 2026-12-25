@@ -22,6 +22,7 @@ test('it books each rule by its UID, in its folder, with the annotations as writ
   expect(book.get('disk')).toStrictEqual({
     name: 'rule disk',
     folder: 'host',
+    folderUID: 'folder-host',
     labels: { acts: 'owner' },
     annotations: { firstStep: 'Delete old snapshots on {{ $labels.mount }}.' },
   });

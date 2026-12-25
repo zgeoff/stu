@@ -2,8 +2,6 @@ import { toSettledResult } from '@zgeoff/std';
 import type { z } from 'zod';
 import type { GrafanaRead, GrafanaSource } from '../types.ts';
 
-const REQUEST_TIMEOUT_MS = 15_000;
-
 export interface GrafanaRequest {
   // such as /api/annotations
   readonly path: string;
@@ -19,12 +17,47 @@ export async function readGrafana<Schema extends z.ZodType>(
   read: GrafanaRequest,
   schema: Schema,
 ): Promise<GrafanaRead<z.output<Schema>>> {
+  const deadline = new AbortController();
+  const settled = new AbortController();
+
+  // the watcher's clock fires the deadline, so a test that moves the clock times the request out
+  const timer = runDeadline(source, settled.signal, deadline);
+
+  try {
+    return await requestGrafana(source, read, schema, deadline.signal);
+  } finally {
+    settled.abort();
+
+    await timer;
+  }
+}
+
+const REQUEST_TIMEOUT_MS = 15_000;
+
+async function runDeadline(
+  source: GrafanaSource,
+  settled: AbortSignal,
+  deadline: AbortController,
+): Promise<void> {
+  await source.clock.sleep(REQUEST_TIMEOUT_MS, settled);
+
+  if (!settled.aborted) {
+    deadline.abort(new DOMException('Grafana took too long', 'TimeoutError'));
+  }
+}
+
+async function requestGrafana<Schema extends z.ZodType>(
+  source: GrafanaSource,
+  read: GrafanaRequest,
+  schema: Schema,
+  signal: AbortSignal,
+): Promise<GrafanaRead<z.output<Schema>>> {
   const url = new URL(`${source.base}${read.path}?${read.query.toString()}`);
 
   const response = await source
     .fetch(url, {
       headers: { authorization: `Bearer ${source.token}`, accept: 'application/json' },
-      signal: source.startDeadline(REQUEST_TIMEOUT_MS),
+      signal,
     })
     .catch((error: unknown) => error);
 

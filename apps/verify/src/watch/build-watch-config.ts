@@ -29,7 +29,7 @@ export function buildWatchConfig(session: string, ports: WatchPorts): WatchConfi
         grafanaURL,
         token: STAND_IN_GRAFANA_TOKEN,
         watch,
-        trustedFolders: ['services', 'alert-path'],
+        trustedFolders: ['folder-services', 'folder-alert-path'],
       })),
     ],
   };

@@ -31,10 +31,10 @@ export interface StubGrafanaRule {
   readonly annotations: Readonly<Record<string, string>>;
 }
 
-// none: every request is answered. down: every request gets a 503, as from a proxy in front of a
-// dead Grafana. history-down: the state history gets a 503, and the rest is answered. garbled: every
-// request gets a 200 with an HTML page, as from a login page in front of Grafana.
-export type StubGrafanaOutage = 'none' | 'down' | 'history-down' | 'garbled';
+// down: every request gets a 503, as from a proxy in front of a dead Grafana. history-down and
+// alerts-down: only that read gets a 503. garbled: every request gets a 200 with an HTML page, as
+// from a login page in front of Grafana.
+export type StubGrafanaOutage = 'none' | 'down' | 'history-down' | 'alerts-down' | 'garbled';
 
 // What a stub Grafana holds: the alerts its alert list gives, the rules its rule list gives and the
 // alert state changes its annotations give, in the shapes Grafana 13 answers with.
@@ -71,7 +71,12 @@ export function answerStubGrafana(grafana: StubGrafana, request: Request): Respo
   }
 
   if (url.pathname === GRAFANA_ROUTES.alertList) {
-    return answerAlertList(grafana);
+    return grafana.outage === 'alerts-down'
+      ? new Response('no healthy upstream', {
+          headers: { 'content-type': 'text/plain' },
+          status: 503,
+        })
+      : answerAlertList(grafana);
   }
 
   if (url.pathname === GRAFANA_ROUTES.ruleList) {

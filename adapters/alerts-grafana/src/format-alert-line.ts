@@ -48,12 +48,13 @@ export function formatAlertLine(
   ].join(' · ');
 }
 
-// Grafana's rule list places the rule in a folder that stu-watch trusts.
+// Grafana's rule list places the rule in a folder, by UID, that stu-watch trusts. A folder's title
+// can't say, because another folder can take the title of a trusted one that holds no rule.
 export function isTrustedRule(
   rule: BookedRule | undefined,
-  trustedFolders: ReadonlySet<string>,
+  trustedFolderUIDs: ReadonlySet<string>,
 ): rule is BookedRule {
-  return rule !== undefined && rule.folder !== null && trustedFolders.has(rule.folder);
+  return rule !== undefined && trustedFolderUIDs.has(rule.folderUID);
 }
 
 // Whoever can edit a folder wrote the rule's name and text, and whoever made it wrote its title.

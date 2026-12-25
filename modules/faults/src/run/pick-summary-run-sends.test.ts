@@ -15,7 +15,7 @@ test.each<[string, Reported, RunSend[]]>([
     [{ kind: 'summary' }],
   ],
   [
-    'a summary and a notice owed',
+    'a notice owed ahead of the summary',
     {
       faults: {
         'missed:a': {
@@ -30,7 +30,7 @@ test.each<[string, Reported, RunSend[]]>([
       lastRun: {},
       silence: { since: '2026-11-17T08:00:00.000Z', sendKey: 'stu-watch:s' },
     },
-    [{ kind: 'summary' }, { kind: 'owed', sendKey: 'stu-watch:n' }],
+    [{ kind: 'owed', sendKey: 'stu-watch:n' }, { kind: 'summary' }],
   ],
   [
     'a notice owed and no summary, after atc took it',

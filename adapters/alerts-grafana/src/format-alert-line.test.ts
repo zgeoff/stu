@@ -23,6 +23,7 @@ function setupTest() {
   const rule: BookedRule = {
     name: 'BoxxyDown',
     folder: 'alert-path',
+    folderUID: 'folder-alert-path',
     labels: {},
     annotations: {
       summary: 'boxxy has had no ready replica for 5 minutes',
@@ -31,7 +32,7 @@ function setupTest() {
     },
   };
 
-  return { alert, rule, trustedFolders: new Set(['alert-path']) };
+  return { alert, rule, trustedFolders: new Set(['folder-alert-path']) };
 }
 
 test("it puts the quoted summary first, then each detail as the rule's author wrote it, its labels and its link", () => {
@@ -66,8 +67,8 @@ test('it says when the alert has no summary', () => {
 });
 
 test.each<[string, Partial<BookedRule> | null]>([
-  ['a folder stu-watch was not given', { folder: 'scratch' }],
-  ['a folder whose title another folder shares', { folder: null }],
+  ['a folder stu-watch was not given', { folder: 'scratch', folderUID: 'folder-scratch' }],
+  ["a folder that took a trusted folder's title", { folderUID: 'folder-scratch' }],
   ['a rule the rule list leaves out', null],
 ])("it leaves out the rule's text for an alert from %s", (_name, rule) => {
   const ctx = setupTest();

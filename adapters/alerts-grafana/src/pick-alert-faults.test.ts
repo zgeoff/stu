@@ -28,6 +28,7 @@ function setupTest() {
       {
         name: alert.labels['alertname'] ?? '',
         folder: alert.labels['grafana_folder'] ?? '',
+        folderUID: `folder-${alert.labels['grafana_folder'] ?? ''}`,
         labels: {},
         annotations: {},
       },
@@ -41,7 +42,7 @@ function setupTest() {
         startedAfterMs:
           startedAfter === null ? null : Temporal.Instant.from(startedAfter).epochMilliseconds,
         rules,
-        trustedFolders: new Set(['host', 'services', 'alert-path']),
+        trustedFolders: new Set(['folder-host', 'folder-services', 'folder-alert-path']),
       }),
   };
 }
@@ -73,9 +74,9 @@ test('it gives the agent watch only the alerts that started after the last run',
 });
 
 test.each([
-  ['a folder stu-watch was not given', 'scratch'],
-  ['a folder whose title another folder shares', null],
-])('it keys an alert from %s by its fingerprint alone', (_name, folder) => {
+  ['a folder stu-watch was not given', 'scratch', 'folder-scratch'],
+  ["a folder that took a trusted folder's title", 'host', 'folder-scratch'],
+])('it keys an alert from %s by its fingerprint alone', (_name, folder, folderUID) => {
   const [fault] = pickAlertFaults(
     'owner',
     [
@@ -89,8 +90,8 @@ test.each([
     {
       atMs: 0,
       startedAfterMs: null,
-      rules: new Map([['x', { name: 'x', folder, labels: {}, annotations: {} }]]),
-      trustedFolders: new Set(['host']),
+      rules: new Map([['x', { name: 'x', folder, folderUID, labels: {}, annotations: {} }]]),
+      trustedFolders: new Set(['folder-host']),
     },
   );
 

@@ -1,4 +1,5 @@
 import type { Fault, FetchHTTP, Kind, KindContext, KindResult } from '@stu/model';
+import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { z } from 'zod';
 import { buildRuleBook } from './build-rule-book.ts';
@@ -11,7 +12,14 @@ import { readStateChanges } from './grafana/read-state-changes.ts';
 import { isWatchedBy } from './is-watched-by.ts';
 import { pickAlertFaults } from './pick-alert-faults.ts';
 import { pickHeartbeatFaults } from './pick-heartbeat-faults.ts';
-import type { GrafanaRead, GrafanaSource, GrafanaView, StateChange } from './types.ts';
+import type {
+  GrafanaAlert,
+  GrafanaRead,
+  GrafanaSource,
+  GrafanaView,
+  RuleBook,
+  StateChange,
+} from './types.ts';
 
 const GRAFANA_PARAMS = z.strictObject({
   grafanaURL: z.url(),
@@ -22,25 +30,31 @@ const GRAFANA_PARAMS = z.strictObject({
   // what the check reads, from the stu watcher's table in the observability design
   watch: z.enum(['path', 'owner', 'agent-backstop', 'agent', 'heartbeat', 'missed']),
 
-  // the titles of the Grafana folders whose alerts stu hears in full. An alert whose rule sits in
-  // another folder, or in a folder whose title another shares, reaches stu with none of the text its
-  // rule's author wrote, because whoever may edit a folder writes its rules.
+  // the UIDs of the Grafana folders whose alerts stu hears in full. An alert whose rule sits in any
+  // other folder reaches stu with none of the text its rule's author wrote, because whoever may edit
+  // a folder writes its rules.
   trustedFolders: z.array(z.string().min(1)).default([]),
 });
 
 export interface GrafanaAlertsPorts {
   readonly fetch: FetchHTTP;
 
-  // an abort signal that fires once a request has taken this long
-  readonly startDeadline: (timeoutMs: number) => AbortSignal;
+  // the watcher's clock, which times each request to Grafana out
+  readonly clock: Pick<Clock, 'sleep'>;
 }
 
 // Grafana hands an alert to its alert list a few seconds after the evaluation it stamps, so an alert
 // that started just before the last run may have been out of sight then.
 const WRITE_LAG_MS = 30_000;
 
+// A run's reads of one Grafana, which its checks share.
+interface RunReads {
+  readonly alerts: Promise<GrafanaRead<GrafanaAlert[]>>;
+  readonly rules: Promise<GrafanaRead<RuleBook>>;
+}
+
 export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
-  const reads = new Map<string, Promise<GrafanaRead<GrafanaView>>>();
+  const reads = new Map<string, RunReads>();
 
   // The checks of one run share one read of each Grafana's alerts and rules, so every check sees what
   // the heartbeat check sees: a check runs blind only when the heartbeat check reports the same
@@ -60,7 +74,10 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
       return held;
     }
 
-    const read = readView(source);
+    const read = {
+      alerts: readAlertList(source),
+      rules: readRuleBook(source),
+    };
 
     reads.set(key, read);
 
@@ -72,13 +89,14 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
 
     const source: GrafanaSource = {
       fetch: ports.fetch,
-      startDeadline: ports.startDeadline,
+      clock: ports.clock,
       base: grafana.grafanaURL.replace(/\/$/u, ''),
       token: grafana.token,
     };
 
     const atMs = context.at.epochMilliseconds;
-    const view = readRunView(source, context.at.toString());
+    const runReads = readRunView(source, context.at.toString());
+    const view = joinView(runReads);
     const downKey = formatGrafanaDownKey(source);
 
     const trustedFolders = new Set(grafana.trustedFolders);
@@ -88,9 +106,11 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
       .with('heartbeat', async () => {
         const read = await view;
 
-        return pickHeartbeatFaults(pickHeartbeats(read), atMs, downKey);
+        return pickHeartbeatFaults(pickHeartbeats(read, trustedFolders), atMs, downKey);
       })
-      .with('missed', () => readMissedFaults(source, context, { view, trustedFolders, downKey }))
+      .with('missed', () =>
+        readMissedFaults(source, context, { rules: runReads.rules, trustedFolders, downKey }),
+      )
       .with('path', 'owner', 'agent-backstop', 'agent', async (watch) => {
         const read = await view;
 
@@ -116,9 +136,15 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
   };
 }
 
+async function readRuleBook(source: GrafanaSource): Promise<GrafanaRead<RuleBook>> {
+  const read = await readRuleList(source);
+
+  return read.kind === 'read' ? { kind: 'read', value: buildRuleBook(read.value) } : read;
+}
+
 // The alert list and the rule list, which together say which folder each alert is from.
-async function readView(source: GrafanaSource): Promise<GrafanaRead<GrafanaView>> {
-  const [alerts, rules] = await Promise.all([readAlertList(source), readRuleList(source)]);
+async function joinView(reads: RunReads): Promise<GrafanaRead<GrafanaView>> {
+  const [alerts, rules] = await Promise.all([reads.alerts, reads.rules]);
 
   if (alerts.kind === 'unread') {
     return alerts;
@@ -128,27 +154,34 @@ async function readView(source: GrafanaSource): Promise<GrafanaRead<GrafanaView>
     return rules;
   }
 
-  return { kind: 'read', value: { alerts: alerts.value, rules: buildRuleBook(rules.value) } };
+  return { kind: 'read', value: { alerts: alerts.value, rules: rules.value } };
 }
 
-function pickHeartbeats(read: GrafanaRead<GrafanaView>): GrafanaRead<GrafanaView['alerts']> {
+// Only a Heartbeat from a trusted folder counts, so a fresh one from another folder can't hide a
+// stalled Grafana.
+function pickHeartbeats(
+  read: GrafanaRead<GrafanaView>,
+  trustedFolders: ReadonlySet<string>,
+): GrafanaRead<GrafanaView['alerts']> {
   return match(read)
     .returnType<GrafanaRead<GrafanaView['alerts']>>()
     .with({ kind: 'read' }, (held) => ({
       kind: 'read',
-      value: held.value.alerts.filter((alert) =>
-        isWatchedBy('heartbeat', {
-          labels: alert.labels,
-          folder: held.value.rules.get(alert.labels['__alert_rule_uid__'] ?? '')?.folder ?? null,
-        }),
-      ),
+      value: held.value.alerts.filter((alert) => {
+        const rule = held.value.rules.get(alert.labels['__alert_rule_uid__'] ?? '');
+
+        return (
+          isTrustedRule(rule, trustedFolders) &&
+          isWatchedBy('heartbeat', { labels: alert.labels, folder: rule.folder })
+        );
+      }),
     }))
     .with({ kind: 'unread' }, (unread) => unread)
     .exhaustive();
 }
 
 interface MissedReads {
-  readonly view: Promise<GrafanaRead<GrafanaView>>;
+  readonly rules: Promise<GrafanaRead<RuleBook>>;
   readonly trustedFolders: ReadonlySet<string>;
   readonly downKey: string;
 }
@@ -160,9 +193,9 @@ const FIRST_LOOK_BACK_MS = 60 * 60_000;
 const MAX_LOOK_BACK_MS = 7 * 24 * 60 * 60_000;
 const MAX_CHANGES = 5000;
 
-// The missed check runs blind while the run's view of Grafana can't be read, because the heartbeat
-// check then tells stu why, and without the rule list it can't tell a trusted rule from another. A
-// state history that fails alone throws, because nothing else tells stu.
+// The missed check needs the rule list to tell a trusted rule from another, so it runs blind while
+// the rule list can't be read, and the heartbeat check tells stu why. It reads the history whatever
+// the alert list does. A state history that fails throws, because nothing else tells stu.
 async function readMissedFaults(
   source: GrafanaSource,
   context: KindContext,
@@ -176,17 +209,17 @@ async function readMissedFaults(
   const countFromMs = sinceMs - WRITE_LAG_MS;
   const window = { fromMs: countFromMs, toMs: atMs, limit: MAX_CHANGES };
 
-  const [read, view] = await Promise.all([readStateChanges(source, window), reads.view]);
+  const [read, rules] = await Promise.all([readStateChanges(source, window), reads.rules]);
 
-  if (view.kind === 'unread') {
-    return buildBlindRun(view.reason, reads.downKey);
+  if (rules.kind === 'unread') {
+    return buildBlindRun(rules.reason, reads.downKey);
   }
 
   if (read.kind === 'unread') {
     throw new Error(read.reason);
   }
 
-  const options = { rules: view.value.rules, trustedFolders: reads.trustedFolders };
+  const options = { rules: rules.value, trustedFolders: reads.trustedFolders };
   const isClipped = lastSeenMs !== null && lastSeenMs < countFromMs;
   const clipNotices = isClipped ? [buildClipNotice(lastSeenMs, countFromMs)] : [];
 
@@ -195,13 +228,10 @@ async function readMissedFaults(
   }
 
   // Grafana keeps the newest changes of every rule, so a busy rule can push a trusted rule's episode
-  // out of the read. Each trusted rule the missed watch reports gets a read of its own.
+  // out of the read. Each trusted rule gets a read of its own, since only an instance's labels, which
+  // its query can set, say whether the missed watch reports it.
   const trustedUIDs = [...options.rules]
-    .filter(
-      ([, rule]) =>
-        isTrustedRule(rule, options.trustedFolders) &&
-        isWatchedBy('missed', { labels: rule.labels, folder: rule.folder }),
-    )
+    .filter(([, rule]) => isTrustedRule(rule, options.trustedFolders))
     .map(([uid]) => uid);
 
   const ruleReads = await Promise.all(

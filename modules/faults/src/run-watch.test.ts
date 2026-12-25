@@ -1216,8 +1216,8 @@ test('it sends owed notices while atc refuses the summary of a long silence', as
 
   const notifier = buildStubNotifier([
     { kind: 'failed', reason: 'atc down' },
-    { kind: 'failed', reason: 'too big' },
     { kind: 'sent' },
+    { kind: 'failed', reason: 'too big' },
   ]);
 
   await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
@@ -1225,15 +1225,15 @@ test('it sends owed notices while atc refuses the summary of a long silence', as
 
   expect(notifier.sent.map((message) => message.text.split(' ')[0])).toStrictEqual([
     'NOTICE',
-    'SUMMARY',
     'NOTICE',
+    'SUMMARY',
   ]);
 
   expect(ctx.file.state.faults['missed:a']?.owed).toBeNull();
   expect(ctx.file.state.silence?.sendKey).toBeString();
 });
 
-test('it leaves owed notices out of the summary after a long silence, and sends them once atc takes it', async () => {
+test('it leaves owed notices out of the summary after a long silence, and sends them ahead of it', async () => {
   const ctx = setupTest();
   const notice = { key: 'a', line: 'OwnerThing fired and cleared', isNotice: true as const };
   const kinds = { missed: makeStubKind([[notice], [notice]]) };
@@ -1245,8 +1245,8 @@ test('it leaves owed notices out of the summary after a long silence, and sends 
 
   expect(notifier.sent.map((message) => message.text)).toStrictEqual([
     'NOTICE missed: OwnerThing fired and cleared',
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Nothing is broken now.',
     'NOTICE missed: OwnerThing fired and cleared',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Nothing is broken now.',
   ]);
 
   expect(ctx.file.state.faults['missed:a']?.owed).toBeNull();

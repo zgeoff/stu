@@ -25,7 +25,7 @@ export function buildKinds(ports: KindPorts): KindTable {
     'session-stuck': makeStuckSessionKind(ports.sessions, ports.clock),
     'alerts-grafana': makeGrafanaAlertsKind({
       fetch: ports.fetch,
-      startDeadline: (timeoutMs) => AbortSignal.timeout(timeoutMs),
+      clock: ports.clock,
     }),
     'alerts-axiom': makeAxiomAlertsKind({
       fetch: ports.fetch,

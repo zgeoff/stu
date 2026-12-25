@@ -25,9 +25,10 @@ fault it finds. You need Bun at `~/.bun/bin/bun`, a running atc daemon, the atc 
 5. For Grafana, add one `alerts-grafana` check for each `watch`: `path`, `owner`, `agent-backstop`,
    `agent`, `heartbeat` and `missed`. Set `grafanaURL` to Grafana's tailnet URL, and `token` to the
    `op://` reference of the watcher's own Grafana Viewer token. Set `trustedFolders` on each check
-   but `heartbeat` to the Grafana folders that cloud provisions, as the example does. An alert from
-   another folder reaches stu without its rule's name or text. Leave out `everyMin`, so each runs
-   every minute.
+   to the UIDs of the Grafana folders that cloud provisions, and on `heartbeat` to the UID of the
+   `alert-path` folder only. Find a folder's UID in its Grafana URL, after `/dashboards/f/`. An
+   alert from another folder reaches stu without its rule's name or text. Leave out `everyMin`, so
+   each runs every minute.
 6. For the atc gateway's public route, add an `http` check with the route's public URL and
    `status: 200`, as the example's `public-gateway` check does.
 7. For `alerts-axiom`, set the `op://` reference of an Axiom token that can read the monitors and
@@ -95,27 +96,40 @@ alert, and stu hears of no production fault.
    Expect: Grafana's alert rules page lists each group.
 
 2. Read the watcher's Viewer token with the watcher's 1Password service account, from its env file,
-   with the token's reference in place of `<token_reference>`:
+   with the token's reference in place of `<token_reference>`. The env file loads only inside the
+   command substitution, so the service account token stays out of your shell and out of any
+   command's arguments:
 
    ```bash
-   grafana_token="$(env "$(cat ~/.config/stu-watch/env)" op read '<token_reference>')" && echo 'token read'
+   grafana_token="$(set -a; . ~/.config/stu-watch/env; set +a; op read '<token_reference>')" && echo 'token read'
    ```
 
    Expect: `token read`. When `op` fails, fix the env file or the reference before you go on, as
    [Give the watcher the service account token](#give-the-watcher-the-service-account-token) says.
 
-3. Read the `Heartbeat` alert as the watcher reads it: firing, not silenced, not inhibited, and in
-   the `alert-path` folder. Put Grafana's tailnet URL in place of `<grafana_url>`:
+3. Read the UID of the `Heartbeat` rule in the `alert-path` folder from Grafana's rule list, with
+   `jq`. Put Grafana's tailnet URL in place of `<grafana_url>`, and the folder's UID in place of
+   `<alert_path_folder_uid>`:
 
    ```bash
-   curl -s -G -H "Authorization: Bearer $grafana_token" --data-urlencode 'active=true' --data-urlencode 'silenced=false' --data-urlencode 'inhibited=false' --data-urlencode 'filter=alertname="Heartbeat"' --data-urlencode 'filter=grafana_folder="alert-path"' '<grafana_url>/api/alertmanager/grafana/api/v2/alerts'
+   heartbeat_uid="$(curl -s -H "Authorization: Bearer $grafana_token" '<grafana_url>/api/prometheus/grafana/api/v1/rules?limit_alerts=0' | jq -r '.data.groups[] | select(.folderUid == "<alert_path_folder_uid>") | .rules[] | select(.name == "Heartbeat") | .uid')" && echo "$heartbeat_uid"
+   ```
+
+   Expect: one UID. When the command prints nothing, the rule is missing from that folder, and the
+   `heartbeat` check reports it missing.
+
+4. Read the `Heartbeat` alert as the watcher reads it: firing, not silenced, not inhibited, and from
+   that rule:
+
+   ```bash
+   curl -s -G -H "Authorization: Bearer $grafana_token" --data-urlencode 'active=true' --data-urlencode 'silenced=false' --data-urlencode 'inhibited=false' --data-urlencode "filter=__alert_rule_uid__=\"$heartbeat_uid\"" '<grafana_url>/api/alertmanager/grafana/api/v2/alerts'
    ```
 
    Expect: one alert, whose `scrapedAt` annotation is a few minutes old at most.
 
-4. Replace each `alerts-prometheus` check with the six `alerts-grafana` checks, as step 5 of
+5. Replace each `alerts-prometheus` check with the six `alerts-grafana` checks, as step 5 of
    [Write the config](#write-the-config) says.
-5. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
+6. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
 
    Expect: `ExecMainStatus=0`.
 

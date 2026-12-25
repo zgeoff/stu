@@ -224,7 +224,7 @@ test('it reads each op:// reference with op, and no secret reaches a message, th
         grafanaURL: grafana.url,
         token: 'op://vault-test/item-grafana/credential',
         watch: 'owner',
-        trustedFolders: ['host'],
+        trustedFolders: ['folder-host'],
       },
       {
         id: 'claude-quota',

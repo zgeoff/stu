@@ -1,10 +1,11 @@
 import type { FetchHTTP } from '@stu/model';
+import type { Clock } from '@zgeoff/std';
 
 export interface GrafanaSource {
   readonly fetch: FetchHTTP;
 
-  // an abort signal that fires once the request has taken this long
-  readonly startDeadline: (timeoutMs: number) => AbortSignal;
+  // the watcher's clock, which times each request out
+  readonly clock: Pick<Clock, 'sleep'>;
 
   // Grafana's URL without a trailing slash
   readonly base: string;
@@ -67,9 +68,11 @@ export interface GrafanaRule {
 export interface BookedRule {
   readonly name: string;
 
-  // null when two folders Grafana holds share the folder's title or path, so the title can't tell
-  // which folder the rule is in
+  // the folder's title, or its path; null when two folders Grafana holds share it
   readonly folder: string | null;
+
+  // the folder's UID, which no other folder holds
+  readonly folderUID: string;
   readonly labels: Readonly<Record<string, string>>;
   readonly annotations: Readonly<Record<string, string>>;
 }

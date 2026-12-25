@@ -155,6 +155,7 @@ test.each<[StubGrafanaOutage, [number, number, number], string]>([
   ['none', [200, 200, 200], 'application/json;charset=utf-8'],
   ['down', [503, 503, 503], 'text/plain'],
   ['history-down', [200, 200, 503], 'application/json;charset=utf-8'],
+  ['alerts-down', [503, 200, 200], 'text/plain'],
   ['garbled', [200, 200, 200], 'text/html'],
 ])(
   'it answers, while the outage is %s, the alert list, the rule list and the state history with %p',

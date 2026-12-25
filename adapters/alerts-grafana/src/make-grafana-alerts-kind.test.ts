@@ -3,6 +3,8 @@ import { runWatch } from '@stu/faults';
 import { buildStubNotifier } from '@stu/faults/test-utils/build-stub-notifier';
 import type { CheckConfig, Reported } from '@stu/model';
 import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
+import { systemClock } from '@zgeoff/std';
+import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
 import { makeGrafanaAlertsKind } from './make-grafana-alerts-kind.ts';
 import type { GrafanaAlertsPorts } from './make-grafana-alerts-kind.ts';
@@ -20,7 +22,7 @@ function setupTest(
 
   const ports: GrafanaAlertsPorts = {
     fetch: (url, init) => fetch(url, init),
-    startDeadline: (timeoutMs) => AbortSignal.timeout(timeoutMs),
+    clock: systemClock,
   };
 
   const checks: CheckConfig[] = watches.map((watch) => ({
@@ -29,7 +31,7 @@ function setupTest(
     grafanaURL: `${stub.url}/`,
     token: 'glsa_test_token',
     watch,
-    trustedFolders: ['host', 'services', 'alert-path'],
+    trustedFolders: ['folder-host', 'folder-services', 'folder-alert-path'],
   }));
 
   return {
@@ -44,7 +46,7 @@ function setupTest(
       grafanaURL: url,
       token: 'glsa_test_token',
       watch,
-      trustedFolders: ['host'],
+      trustedFolders: ['folder-host'],
     }),
     downKey: formatGrafanaDownKey({ base: stub.url, token: 'glsa_test_token' }),
     heartbeat: buildMockGrafanaAlert({
@@ -474,7 +476,7 @@ test('it reads Grafana with the token as a bearer token', async () => {
     grafanaURL: stub.url,
     token: 'glsa_test_token',
     watch: 'owner',
-    trustedFolders: ['host'],
+    trustedFolders: ['folder-host'],
   };
 
   const faults = await kind(params, buildMockKindContext());
@@ -495,7 +497,7 @@ test("it gives the heartbeat check Grafana's status when the error body fails as
           { status: 503 },
         ),
       ),
-    startDeadline: (timeoutMs) => AbortSignal.timeout(timeoutMs),
+    clock: systemClock,
   });
 
   const params = { grafanaURL: 'https://grafana.example.invalid', token: 't', watch: 'heartbeat' };
@@ -508,35 +510,56 @@ test("it gives the heartbeat check Grafana's status when the error body fails as
   ]);
 });
 
-test("it gives up on Grafana once the deadline it's given fires", async () => {
-  const stub = startStubGrafana();
+test("it gives up on a Grafana that hangs once the watcher's clock passes the request deadline", async () => {
+  const clock = createFakeClock({ startMs: 1_794_902_400_000 });
 
+  // Grafana takes the request and never answers, until the request is aborted
   const kind = makeGrafanaAlertsKind({
-    fetch: (url, init) => fetch(url, init),
-    startDeadline: () => AbortSignal.abort(new DOMException('the deadline passed', 'TimeoutError')),
+    fetch: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason);
+        });
+      }),
+    clock,
   });
 
-  const params = { grafanaURL: stub.url, token: 'glsa_test_token', watch: 'heartbeat' };
+  const params = { grafanaURL: 'https://grafana.example.invalid', token: 't', watch: 'heartbeat' };
+  const tracker: { faults: unknown } = { faults: undefined };
 
-  const faults = await kind(params, buildMockKindContext());
+  const run = (async () => {
+    tracker.faults = await kind(params, buildMockKindContext());
+  })();
 
-  expect(faults).toMatchObject([
-    {
-      line: "Grafana gave no answer for the alert list (TimeoutError), so no check can read Grafana's alerts",
-    },
-    { key: 'heartbeat', isUnseen: true },
+  await runClockUntil(clock, () => tracker.faults !== undefined, { maxMs: 60_000 });
+  await run;
+
+  expect([clock.now() - 1_794_902_400_000, tracker.faults]).toMatchObject([
+    15_000,
+    [
+      {
+        line: "Grafana gave no answer for the alert list (TimeoutError), so no check can read Grafana's alerts",
+      },
+      { key: 'heartbeat', isUnseen: true },
+    ],
   ]);
 });
 
-test("it leaves the rule's text out of an owner alert from a folder whose title another folder shares", async () => {
+test("it leaves the rule's text out of an owner alert from a folder that took a trusted folder's title but not its UID", async () => {
   const ctx = setupTest(['owner']);
-  const rule = { name: 'DiskFull', folder: 'host', labels: { acts: 'owner' }, annotations: {} };
 
   ctx.stub.grafana.alerts = [buildMockGrafanaAlert()];
 
+  // the trusted host folder holds no rule, so the rule list shows only the folder that took its title
   ctx.stub.grafana.rules = [
-    { ...rule, uid: 'rule-DiskFull', folderUid: 'folder-scratch' },
-    { ...rule, uid: 'rule-DiskFullToo', folderUid: 'folder-host' },
+    {
+      name: 'DiskFull',
+      folder: 'host',
+      labels: { acts: 'owner' },
+      annotations: {},
+      uid: 'rule-DiskFull',
+      folderUid: 'folder-scratch',
+    },
   ];
 
   await ctx.runAt('2026-11-17T08:00:00Z');
@@ -598,6 +621,26 @@ test("it tells stu of a trusted rule's episode that a flood of another folder's 
     ...flood,
   ];
 
+  // the DiskFull rule sets no acts label of its own: its query gives each instance acts=owner
+  ctx.stub.grafana.rules = [
+    {
+      uid: 'rule-DiskFull',
+      name: 'DiskFull',
+      folder: 'host',
+      folderUid: 'folder-host',
+      labels: {},
+      annotations: {},
+    },
+    {
+      uid: 'rule-Noise',
+      name: 'Noise',
+      folder: 'scratch',
+      folderUid: 'folder-scratch',
+      labels: {},
+      annotations: {},
+    },
+  ];
+
   await ctx.runAt('2026-11-17T09:00:00Z');
 
   expect(ctx.texts()).toStrictEqual([
@@ -643,7 +686,7 @@ test("it tells stu of an owner check's failed read of one Grafana while the hear
       grafanaURL: sourceB.url,
       token: 'glsa_test_token',
       watch: 'owner',
-      trustedFolders: ['host'],
+      trustedFolders: ['folder-host'],
     },
   ];
 
@@ -692,5 +735,48 @@ test('it reads each Grafana on its own, so a healthy one never takes on the outa
   expect(notifier.sent.map((message) => message.text)).toIncludeSameMembers([
     `FAULT heartbeat-a:${keyA}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
     expect.stringMatching(/^FAULT owner-b:DiskFull\/6f2c0a1b2c3d4e5f: DiskFull has fired since /u),
+  ]);
+});
+
+test('it tells stu of a missed episode while only the alert list is down', async () => {
+  const ctx = setupTest(['missed', 'heartbeat']);
+
+  ctx.stub.grafana.alerts = [ctx.heartbeat];
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  ctx.stub.grafana.outage = 'alerts-down';
+  ctx.stub.grafana.changes = ctx.buildEpisode(1, '2026-11-17T08:10:00Z', '2026-11-17T08:20:00Z');
+
+  await ctx.runAt('2026-11-17T08:30:00Z');
+
+  expect(ctx.texts()).toIncludeSameMembers([
+    `FAULT heartbeat:${ctx.downKey}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
+    expect.stringMatching(
+      /^NOTICE missed: DiskFull fired from 2026-11-17T08:10:00Z to 2026-11-17T08:20:00Z/u,
+    ),
+  ]);
+});
+
+test("it counts no Heartbeat from a folder the heartbeat check doesn't trust", async () => {
+  const ctx = setupTest(['heartbeat']);
+
+  ctx.stub.grafana.alerts = [ctx.heartbeat];
+
+  ctx.stub.grafana.rules = [
+    {
+      uid: 'rule-Heartbeat',
+      name: 'Heartbeat',
+      folder: 'alert-path',
+      folderUid: 'folder-scratch',
+      labels: {},
+      annotations: {},
+    },
+  ];
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    "FAULT heartbeat:heartbeat: Grafana's alert list holds no firing Heartbeat alert, so Grafana may have stopped evaluating its rules",
   ]);
 });

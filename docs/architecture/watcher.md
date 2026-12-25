@@ -45,11 +45,12 @@ check reports still reaches stu.
 
 The `alerts-grafana` checks of one run that read the same Grafana with the same token share one read
 of its alert list and its rule list, the `heartbeat` check's among them. When either read fails,
-each other check runs blind on the `heartbeat` check's fault for that source, keyed `grafana/` and a
-hash of the URL and token. A check that reads another Grafana or uses another token has another key,
-so a heartbeat fault from one source never hides a failed read of another. The `missed` check runs
-blind on that fault too, because it needs the rule list to tell a trusted rule from another. A state
-history that fails while both lists read opens the `missed` check's cannot-run fault.
+each other live check runs blind on the `heartbeat` check's fault for that source, keyed `grafana/`
+and a hash of the URL and token. A check that reads another Grafana or uses another token has
+another key, so a heartbeat fault from one source never hides a failed read of another. The `missed`
+check needs only the rule list, to tell a trusted rule from another, so it runs blind on that fault
+only while the rule list fails, and reads the state history while only the alert list fails. A state
+history that fails while the rule list reads opens the `missed` check's cannot-run fault.
 
 Each kind gets the time of the run and the time of its check's last run that returned faults. That
 second time skips runs that threw or ran blind, so a kind that reads what happened since, such as
@@ -123,7 +124,8 @@ sets what each part reports:
   faults, less the lag Grafana takes to write an alert. Its first run reports every firing agent
   alert.
 - `heartbeat` reports what stops every other check reading Grafana, such as a refused token, and a
-  `Heartbeat` alert that is missing or stale.
+  `Heartbeat` alert that is missing or stale. It counts only a `Heartbeat` alert whose rule sits in
+  one of its `trustedFolders`.
 
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
@@ -135,8 +137,9 @@ started and cleared just before that run still reaches stu. An episode that bega
 is left out, because an earlier run of the live checks or of `missed` had the chance to report it.
 
 Grafana answers with the newest changes, up to a limit, so a busy rule can push another rule's
-episode out of the read. When the read reaches the limit, `missed` reads each trusted rule it
-reports on its own, and a notice tells stu that episodes from other folders may be missing.
+episode out of the read. When the read reaches the limit, `missed` reads each rule in a trusted
+folder on its own, whatever its labels, and a notice tells stu that episodes from other folders may
+be missing.
 
 An episode that began inside that margin can reach stu from the live checks and once more from
 `missed`. Each episode's key holds its start, so `missed` sends it once, apart from a resend after
@@ -145,14 +148,14 @@ atc forgets the key, as [Sending each change once](#sending-each-change-once) sa
 An alert that its rule keeps firing, which Grafana marks `Recovering`, has not cleared. When that
 run lies further back than the check reads, a notice tells stu which span it didn't read.
 
-An alert reaches stu with its rule's text only when Grafana's rule list places its rule in one of
-the check's `trustedFolders`. The watcher finds the rule by the UID that Grafana puts on each alert
-and each history change, and the rule list names the rule's folder by title, or by path when the
-folder sits in another, and by UID. An alert's own folder label holds only the title, so a title
-that two folders share places neither folder's rules. Only someone who can edit a folder can put a
-rule in it, so an alert from another folder reaches stu with none of its rule's name, folder or
-text, and its fault key holds Grafana's fingerprint, or for `missed` the episode's hash, in place of
-the name.
+An alert reaches stu with its rule's text only when Grafana's rule list places its rule in a folder
+whose UID is one of the check's `trustedFolders`. The watcher finds the rule by the UID that Grafana
+puts on each alert and each history change, and the rule list names the rule's folder by UID. A
+title proves nothing, because anyone who can make a folder can give it a trusted folder's title.
+Only someone who can edit a folder can put a rule in it, so an alert from another folder reaches stu
+with none of its rule's name, folder or text, and its fault key holds Grafana's fingerprint, or for
+`missed` the episode's hash, in place of the name. The checks still select alerts by folder title,
+and a title that two folders share selects neither folder's rules.
 
 A trusted alert's guidance, such as its first step, is the rule's annotation as its author wrote it,
 from the rule list, because a value Grafana fills in comes from what the rule measures. The summary
@@ -223,8 +226,8 @@ When stu may have missed messages for an hour or more, a run sends one summary i
 message owed. The summary lists each fault that is open now, and says that every other fault has
 cleared. A fault that came and went in the silence gets no message of its own. The summary goes out
 in parts, each the size of a notice batch, and counts as taken only once atc takes every part. The
-summary leaves out notices, which stay owed, and the run sends them after the summary, whether or
-not atc takes it.
+summary leaves out notices, which stay owed, and the run sends them ahead of the summary, so a
+summary of many parts never uses up the run's sends before them.
 
 A silence starts at the first send that fails, and ends when atc takes a message, or, when the
 silence owes a summary, when atc takes the summary. The reported file holds its start and the

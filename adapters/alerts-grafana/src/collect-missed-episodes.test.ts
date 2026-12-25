@@ -19,6 +19,7 @@ function setupTest() {
             change.alertUID ?? '',
             {
               name: 'DiskFull',
+              folderUID: `folder-${change.tags.find((tag) => tag.startsWith('grafana_folder:'))?.slice(15) ?? 'General'}`,
               folder:
                 change.tags.find((tag) => tag.startsWith('grafana_folder:'))?.slice(15) ??
                 'General',
@@ -27,7 +28,7 @@ function setupTest() {
             },
           ]),
         ),
-        trustedFolders: new Set(['services', 'alert-path']),
+        trustedFolders: new Set(['folder-services', 'folder-alert-path']),
       }),
     buildChanges: (rows: readonly ChangeRow[], tags: readonly string[]): StateChange[] =>
       rows.map(([minute, previous, current]) => ({
