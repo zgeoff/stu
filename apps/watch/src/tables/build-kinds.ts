@@ -23,7 +23,10 @@ export function buildKinds(ports: KindPorts): KindTable {
     http: makeHTTPKind(ports.net),
     'session-dead': makeDeadSessionKind(ports.sessions),
     'session-stuck': makeStuckSessionKind(ports.sessions, ports.clock),
-    'alerts-grafana': makeGrafanaAlertsKind({ fetch: ports.fetch }),
+    'alerts-grafana': makeGrafanaAlertsKind({
+      fetch: ports.fetch,
+      startDeadline: (timeoutMs) => AbortSignal.timeout(timeoutMs),
+    }),
     'alerts-axiom': makeAxiomAlertsKind({
       fetch: ports.fetch,
       clock: ports.clock,

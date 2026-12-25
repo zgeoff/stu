@@ -1,7 +1,8 @@
 import type { Fault } from '@stu/model';
 import { match } from 'ts-pattern';
-import { formatAlertLine } from './format-alert-line.ts';
-import type { GrafanaAlert } from './types.ts';
+import { formatAlertLine, isTrustedRule } from './format-alert-line.ts';
+import { isWatchedBy } from './is-watched-by.ts';
+import type { GrafanaAlert, RuleBook } from './types.ts';
 
 // The watches that turn the alert list into faults, one per alert.
 export type AlertWatch = 'path' | 'owner' | 'agent-backstop' | 'agent';
@@ -9,11 +10,14 @@ export type AlertWatch = 'path' | 'owner' | 'agent-backstop' | 'agent';
 // An agent alert this old has outlived the boxxy item that should have fixed it.
 const BACKSTOP_AFTER_MS = 6 * 60 * 60_000;
 
-export interface AlertTimes {
+export interface AlertFaultOptions {
   readonly atMs: number;
 
   // the agent watch reports only alerts that started after this; null: every alert, on a first run
   readonly startedAfterMs: number | null;
+
+  // Grafana's rules, which place each alert in its folder
+  readonly rules: RuleBook;
 
   // the folders whose alerts stu hears in full
   readonly trustedFolders: ReadonlySet<string>;
@@ -22,42 +26,49 @@ export interface AlertTimes {
 export function pickAlertFaults(
   watch: AlertWatch,
   alerts: readonly GrafanaAlert[],
-  times: AlertTimes,
+  options: AlertFaultOptions,
 ): Fault[] {
+  const watched = alerts.filter((alert) =>
+    isWatchedBy(watch, {
+      labels: alert.labels,
+      folder: getRule(alert, options)?.folder ?? null,
+    }),
+  );
+
+  const formatLine = (alert: GrafanaAlert, lead: string) =>
+    formatAlertLine(alert, getRule(alert, options), options.trustedFolders, lead);
+
   return match(watch)
     .with('path', 'owner', () =>
-      alerts
-        .filter((alert) => watch === 'owner' || alert.labels['alertname'] !== 'Heartbeat')
-        .map((alert) => ({
-          key: formatInstanceKey(alert, times.trustedFolders),
-          line: formatAlertLine(
-            alert,
-            times.trustedFolders,
-            `${getAlertName(alert, times.trustedFolders)} has fired since ${alert.startsAt}`,
-          ),
-        })),
+      watched.map((alert) => ({
+        key: formatInstanceKey(alert, options),
+        line: formatLine(
+          alert,
+          `${getAlertName(alert, options)} has fired since ${alert.startsAt}`,
+        ),
+      })),
     )
     .with('agent-backstop', () =>
-      alerts
-        .filter((alert) => times.atMs - toStartMs(alert) > BACKSTOP_AFTER_MS)
+      watched
+        .filter((alert) => options.atMs - toStartMs(alert) > BACKSTOP_AFTER_MS)
         .map((alert) => ({
-          key: formatInstanceKey(alert, times.trustedFolders),
-          line: formatAlertLine(
+          key: formatInstanceKey(alert, options),
+          line: formatLine(
             alert,
-            times.trustedFolders,
-            `${getAlertName(alert, times.trustedFolders)} has fired for over 6 hours, since ${alert.startsAt}, and no agent has cleared it`,
+            `${getAlertName(alert, options)} has fired for over 6 hours, since ${alert.startsAt}, and no agent has cleared it`,
           ),
         })),
     )
     .with('agent', () =>
-      alerts
-        .filter((alert) => times.startedAfterMs === null || toStartMs(alert) > times.startedAfterMs)
+      watched
+        .filter(
+          (alert) => options.startedAfterMs === null || toStartMs(alert) > options.startedAfterMs,
+        )
         .map((alert) => ({
-          key: `${formatInstanceKey(alert, times.trustedFolders)}/${alert.startsAt}`,
-          line: formatAlertLine(
+          key: `${formatInstanceKey(alert, options)}/${alert.startsAt}`,
+          line: formatLine(
             alert,
-            times.trustedFolders,
-            `${getAlertName(alert, times.trustedFolders)} started firing at ${alert.startsAt}`,
+            `${getAlertName(alert, options)} started firing at ${alert.startsAt}`,
           ),
           isNotice: true as const,
         })),
@@ -65,18 +76,20 @@ export function pickAlertFaults(
     .exhaustive();
 }
 
-// Grafana's fingerprint names the instance, so two instances of one rule are two faults.
-function formatInstanceKey(alert: GrafanaAlert, trustedFolders: ReadonlySet<string>): string {
-  return `${isTrusted(alert, trustedFolders) ? getAlertName(alert, trustedFolders) : 'untrusted'}/${alert.fingerprint}`;
+function getRule(alert: GrafanaAlert, options: AlertFaultOptions) {
+  return options.rules.get(alert.labels['__alert_rule_uid__'] ?? '');
 }
 
-function isTrusted(alert: GrafanaAlert, trustedFolders: ReadonlySet<string>): boolean {
-  return trustedFolders.has(alert.labels['grafana_folder'] ?? '');
+// Grafana's fingerprint names the instance, so two instances of one rule are two faults.
+function formatInstanceKey(alert: GrafanaAlert, options: AlertFaultOptions): string {
+  const isTrusted = isTrustedRule(getRule(alert, options), options.trustedFolders);
+
+  return `${isTrusted ? getAlertName(alert, options) : 'untrusted'}/${alert.fingerprint}`;
 }
 
 // The author of a rule in a folder stu-watch doesn't trust wrote its name too.
-function getAlertName(alert: GrafanaAlert, trustedFolders: ReadonlySet<string>): string {
-  if (!isTrusted(alert, trustedFolders)) {
+function getAlertName(alert: GrafanaAlert, options: AlertFaultOptions): string {
+  if (!isTrustedRule(getRule(alert, options), options.trustedFolders)) {
     return 'an alert';
   }
 

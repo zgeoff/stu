@@ -54,3 +54,13 @@ test('it ends the silence when atc takes the last message owed', () => {
 
   expect(next).toStrictEqual({ faults: {}, lastRun: {} });
 });
+
+test('it keeps a silence that owes a summary when atc takes another message', () => {
+  const reported: Reported = {
+    faults: {},
+    lastRun: {},
+    silence: { since: '2026-11-17T08:00:00.000Z', sendKey: 'stu-watch:summary' },
+  };
+
+  expect(moveSilence(reported, 'taken', '2026-11-17T09:00:00.000Z')).toStrictEqual(reported);
+});

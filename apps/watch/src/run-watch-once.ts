@@ -1,5 +1,8 @@
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { runWatch } from '@stu/faults';
 import type { WatchResult } from '@stu/faults';
+import { toReportedFile } from '@stu/model';
 import type { KindTable, Notifier, Reported, SecretsPort } from '@stu/model';
 import { toSettledResult } from '@zgeoff/std';
 import { withFileLock } from '@zgeoff/std/with-file-lock';
@@ -28,29 +31,19 @@ export interface WatchOnceResult extends WatchResult {
   readonly problems: readonly string[];
 }
 
-// No send starts 35 seconds into the run, and a send still running at 45 seconds is cut, so a hung
-// atc leaves the service's 50-second limit room to save what the run found, which it saves after it
-// resends what earlier runs owe.
-const SENDS_END_MS = 45_000;
-
 export async function runWatchOnce(watch: WatchOnce): Promise<WatchOnceResult> {
   const config = await readUsableConfig(watch);
 
-  const sendsEndMs = watch.at.epochMilliseconds + SENDS_END_MS;
-
-  // This notifier's window lasts as long as any send may run, so the ordinary sends can't use up the
-  // time to say that nothing can be saved.
-  const alarm = createTimedNotifier(config.notifier, {
-    sendUntilMs: sendsEndMs,
-    sendsEndMs,
-    clock: watch.clock,
-  });
+  // The lock file sits beside the reported file, whose folder a first run may not have yet.
+  await mkdir(dirname(config.statePath), { recursive: true });
 
   // A second run, such as one started by hand during a timer pass, would read the file the first is
   // about to replace, and could send stu what the first sends under other keys.
-  const locked = await withFileLock(`${config.statePath}.lock`, () =>
-    runLockedWatch(watch, config, alarm),
-  );
+  const locked = await withFileLock(`${config.statePath}.lock`, async () => {
+    const usable = await config.resolve();
+
+    return runLockedWatch(watch, usable);
+  });
 
   if (locked.kind === 'busy') {
     return {
@@ -71,12 +64,21 @@ const CHECK_TIMEOUT_MS = 30_000;
 // No send starts this far into the run, which leaves a hung atc's last send time to end.
 const SEND_WINDOW_MS = 35_000;
 
-async function runLockedWatch(
-  watch: WatchOnce,
-  config: UsableConfig,
-  alarm: Notifier,
-): Promise<WatchOnceResult> {
+// No send starts 35 seconds into the run, and a send still running at 45 seconds is cut, so a hung
+// atc leaves the service's 50-second limit room to save what the run found, which it saves after it
+// resends what earlier runs owe.
+const SENDS_END_MS = 45_000;
+
+async function runLockedWatch(watch: WatchOnce, config: UsableConfig): Promise<WatchOnceResult> {
   const sendsEndMs = watch.at.epochMilliseconds + SENDS_END_MS;
+
+  // This notifier's window lasts as long as any send may run, so the ordinary sends can't use up the
+  // time to say that nothing can be saved.
+  const alarm = createTimedNotifier(config.notifier, {
+    sendUntilMs: sendsEndMs,
+    sendsEndMs,
+    clock: watch.clock,
+  });
 
   const reported = await readUsableReported(watch, config.statePath, alarm);
 
@@ -177,7 +179,7 @@ function makeReportedWriter(
   const file = { saved: state };
 
   return async (next) => {
-    const write = await toSettledResult(watch.writeReported(statePath, next));
+    const write = await toSettledResult(watch.writeReported(statePath, toReportedFile(next)));
 
     if (write.status === 'rejected') {
       await writeAlarm(

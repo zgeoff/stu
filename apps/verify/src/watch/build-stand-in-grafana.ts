@@ -30,18 +30,21 @@ export function buildStandInGrafana(scenario: StandInGrafana, nowMs: number): St
       outage: 'none' as const,
       alerts: [heartbeat, owner],
       changes: [],
+      rules: 'from-alerts' as const,
     }))
     .with('clear', () => ({
       token: STAND_IN_GRAFANA_TOKEN,
       outage: 'none' as const,
       alerts: [heartbeat],
       changes: [],
+      rules: 'from-alerts' as const,
     }))
     .with('down', () => ({
       token: STAND_IN_GRAFANA_TOKEN,
       outage: 'down' as const,
       alerts: [],
       changes: [],
+      rules: 'from-alerts' as const,
     }))
     .exhaustive();
 }

@@ -1,12 +1,19 @@
 import { createHash } from 'node:crypto';
 import type { Fault } from '@stu/model';
-import { formatUntrustedLine } from './format-alert-line.ts';
-import type { StateChange } from './types.ts';
+import { formatUntrustedLine, isTrustedRule } from './format-alert-line.ts';
+import { isWatchedBy } from './is-watched-by.ts';
+import type { RuleBook, StateChange } from './types.ts';
+
+export interface EpisodeOptions {
+  // Grafana's rules, which place each episode's rule in its folder
+  readonly rules: RuleBook;
+  readonly trustedFolders: ReadonlySet<string>;
+}
 
 export function collectMissedEpisodes(
   changes: readonly StateChange[],
   sinceMs: number,
-  trustedFolders: ReadonlySet<string>,
+  options: EpisodeOptions,
 ): Fault[] {
   const instances = Map.groupBy(changes, (change) => `${change.alertID}\n${toSortedTags(change)}`);
 
@@ -23,9 +30,19 @@ export function collectMissedEpisodes(
 
     const labels = parseTags(first.tags);
     const instanceID = createHash('sha256').update(instance).digest('hex').slice(0, 16);
+    const rule = options.rules.get(first.alertUID ?? '');
 
-    return isWatched(labels)
-      ? collectEpisodes(ordered, { labels, instanceID, trustedFolders }, sinceMs)
+    const isWatched = isWatchedBy('missed', {
+      labels: Object.fromEntries(labels),
+      folder: rule?.folder ?? null,
+    });
+
+    return isWatched
+      ? collectEpisodes(
+          ordered,
+          { labels, instanceID, isTrusted: isTrustedRule(rule, options.trustedFolders) },
+          sinceMs,
+        )
       : [];
   });
 }
@@ -45,22 +62,14 @@ function parseTags(tags: readonly string[]): Map<string, string> {
   );
 }
 
-// The owner's alerts and the alert path's, which stu hears of as they fire. The heartbeat fires
-// always, so a gap in it is no episode, and the agent check tells stu of an agent alert as it starts.
-function isWatched(labels: ReadonlyMap<string, string>): boolean {
-  if (labels.get('alertname') === 'Heartbeat' || labels.get('acts') === 'agent') {
-    return false;
-  }
-
-  return labels.get('acts') === 'owner' || labels.get('grafana_folder') === 'alert-path';
-}
-
 interface AlertInstance {
   readonly labels: ReadonlyMap<string, string>;
 
   // stable for the rule and its labels, so the episode's key is the same on every run
   readonly instanceID: string;
-  readonly trustedFolders: ReadonlySet<string>;
+
+  // Grafana's rule list places the rule in a folder stu-watch trusts
+  readonly isTrusted: boolean;
 }
 
 function collectEpisodes(
@@ -93,11 +102,8 @@ function isFiring(state: string): boolean {
 }
 
 function buildEpisodeNotice(instance: AlertInstance, startMs: number, endMs: number): Fault {
-  const folder = instance.labels.get('grafana_folder') ?? '';
-  const isTrusted = instance.trustedFolders.has(folder);
-
   // the author of a rule in a folder stu-watch doesn't trust wrote its name too
-  const name = isTrusted
+  const name = instance.isTrusted
     ? (instance.labels.get('alertname') ?? 'an alert with no alertname')
     : 'an alert';
 
@@ -109,8 +115,8 @@ function buildEpisodeNotice(instance: AlertInstance, startMs: number, endMs: num
     .map(([label, value]) => `${label}=${JSON.stringify(value)}`);
 
   return {
-    key: `${isTrusted ? name : 'untrusted'}/${instance.instanceID}/${start}`,
-    line: isTrusted
+    key: `${instance.isTrusted ? name : 'untrusted'}/${instance.instanceID}/${start}`,
+    line: instance.isTrusted
       ? `${lead}${shown.length === 0 ? '' : ` · Labels: ${shown.join(',')}`}`
       : formatUntrustedLine(lead),
     isNotice: true,

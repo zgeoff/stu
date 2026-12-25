@@ -1,3 +1,4 @@
+import { toSettledResult } from '@zgeoff/std';
 import type { z } from 'zod';
 import type { GrafanaRead, GrafanaSource } from '../types.ts';
 
@@ -23,7 +24,7 @@ export async function readGrafana<Schema extends z.ZodType>(
   const response = await source
     .fetch(url, {
       headers: { authorization: `Bearer ${source.token}`, accept: 'application/json' },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: source.startDeadline(REQUEST_TIMEOUT_MS),
     })
     .catch((error: unknown) => error);
 
@@ -35,7 +36,8 @@ export async function readGrafana<Schema extends z.ZodType>(
   }
 
   if (!response.ok) {
-    await response.body?.cancel();
+    // the status says what went wrong, so a body that fails as it's dropped changes nothing
+    await toSettledResult(response.body?.cancel() ?? Promise.resolve());
 
     return {
       kind: 'unread',

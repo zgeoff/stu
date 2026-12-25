@@ -9,6 +9,7 @@ import { readGrafana } from './read-grafana.ts';
 const ANNOTATION = z.looseObject({
   id: z.number(),
   alertId: z.number(),
+  alertUID: z.string().optional(),
   time: z.number(),
   newState: z.string(),
   prevState: z.string(),
@@ -23,9 +24,12 @@ export interface StateWindow {
 
   // the most changes to read; Grafana keeps the newest
   readonly limit: number;
+
+  // the UID of the one rule to read the changes of; undefined: every rule's
+  readonly ruleUID?: string | undefined;
 }
 
-// The state changes of every alert rule in the window.
+// The state changes in the window, of one rule or of every rule.
 export async function readStateChanges(
   source: GrafanaSource,
   window: StateWindow,
@@ -35,6 +39,7 @@ export async function readStateChanges(
     from: String(window.fromMs),
     to: String(window.toMs),
     limit: String(window.limit),
+    ...(window.ruleUID === undefined ? {} : { alertUID: window.ruleUID }),
   });
 
   const read = await readGrafana(
@@ -51,6 +56,7 @@ export async function readStateChanges(
       value: annotations.value.map((annotation) => ({
         id: annotation.id,
         alertID: annotation.alertId,
+        alertUID: annotation.alertUID,
         timeMs: annotation.time,
         previous: annotation.prevState,
         current: annotation.newState,

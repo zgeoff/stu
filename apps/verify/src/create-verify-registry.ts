@@ -12,6 +12,7 @@ import { RUN_ENDPOINTS_SCHEMA } from './run/run-endpoints-schema.ts';
 import { REPORTED_FILE } from './watch/build-watch-config.ts';
 import { runWatch } from './watch/run-watch.ts';
 import { serveStandInGrafana } from './watch/serve-stand-in-grafana.ts';
+import type { ListenHTTP } from './watch/types.ts';
 
 export function createVerifyRegistry(): Wringer {
   return createWringer({ name: 'stu-verify' })
@@ -38,8 +39,8 @@ export function createVerifyRegistry(): Wringer {
           port: input.port,
           grafana: input.grafana,
           path: process.env['PATH'] ?? '',
-          serveGrafana: (scenario, probePort) =>
-            serveStandInGrafana(systemClock, scenario, probePort),
+          serveGrafana: (scenario, port) =>
+            serveStandInGrafana(listenHTTP, systemClock, scenario, port),
         }),
     })
     .command({
@@ -104,4 +105,11 @@ function createLaunchPlan(): LaunchPlan {
     command: [process.execPath, join(import.meta.dir, 'start-local-daemon.ts')],
     ready: (line) => (line['event'] === 'ready' ? RUN_ENDPOINTS_SCHEMA.parse(line) : null),
   };
+}
+
+// Serves the stand-in Grafana with Bun's HTTP server, which throws when the port is taken.
+function listenHTTP(...[port, answer]: Parameters<ListenHTTP>): ReturnType<ListenHTTP> {
+  const server = Bun.serve({ hostname: '127.0.0.1', port, fetch: answer });
+
+  return { stop: () => server.stop(true) };
 }

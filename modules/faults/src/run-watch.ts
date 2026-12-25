@@ -14,15 +14,18 @@ import { findOwn } from './find-own.ts';
 import { findLongSilence } from './run/find-long-silence.ts';
 import { formatFaultMessage } from './run/format-fault-message.ts';
 import { formatNoticeMessage } from './run/format-notice-message.ts';
-import { formatSummaryMessage } from './run/format-summary-message.ts';
+import { formatSummaryMessages } from './run/format-summary-messages.ts';
 import { isDue } from './run/is-due.ts';
 import { pickChanges } from './run/pick-changes.ts';
 import type { CheckOutcome, RunFindings } from './run/pick-changes.ts';
 import { pickReportedBlinds } from './run/pick-reported-blinds.ts';
 import { pickSendStep } from './run/pick-send-step.ts';
 import type { SendStep } from './run/pick-send-step.ts';
+import { pickSummaryRunSends } from './run/pick-summary-run-sends.ts';
+import type { RunSend } from './run/pick-summary-run-sends.ts';
 import { pickSummaryState } from './run/pick-summary-state.ts';
 import { pickSummaryStep } from './run/pick-summary-step.ts';
+import { collectOwedSendKeys } from './state/collect-owed-send-keys.ts';
 import { moveSilence } from './state/move-silence.ts';
 import { pickLastSeen } from './state/pick-last-seen.ts';
 import { requireSummaryKey } from './state/require-summary-key.ts';
@@ -57,26 +60,6 @@ interface Ledger {
   failures: SendFailure[];
 }
 
-interface OwedSend {
-  // names the send when it fails
-  readonly key: string;
-  readonly buildMessage: (reported: Reported) => OwedMessage;
-  readonly pickStep: (reported: Reported, outcome: SendOutcome, triesLeft: number) => SendStep;
-}
-
-const SUMMARY: OwedSend = {
-  key: 'summary',
-  buildMessage: (reported) => {
-    const summary = requireSummaryKey(reported.silence);
-
-    return {
-      text: formatSummaryMessage(reported, summary.since),
-      idempotencyKey: summary.sendKey,
-    };
-  },
-  pickStep: pickSummaryStep,
-};
-
 export async function runWatch(run: WatchRun): Promise<WatchResult> {
   const due = run.checks.filter((check) =>
     isDue(check, findOwn(run.state.lastRun, check.id), run.at.epochMilliseconds),
@@ -86,29 +69,17 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
     due.map((check) => runCheck(check, run.kinds, buildKindContext(run, check.id))),
   );
 
-  const outcomes = pickReportedBlinds(ranOutcomes, run.state);
+  const checkIDs = collectCheckIDs(run);
+  const outcomes = pickReportedBlinds(ranOutcomes, run.state, checkIDs);
   const ledger: Ledger = { state: run.state, sent: 0, failures: [] };
-
-  const findings: RunFindings = {
-    outcomes,
-    checkIDs: collectCheckIDs(run),
-    at: formatRunTime(run),
-  };
-
+  const findings: RunFindings = { outcomes, checkIDs, at: formatRunTime(run) };
   const silentSince = findLongSilence(run.state, run.checks, run.at.epochMilliseconds);
 
   if (silentSince !== null) {
     await writeChanges(run, ledger, pickSummaryState(run.state, findings, silentSince));
 
-    if (ledger.state.silence !== undefined) {
-      await writeOwedMessage(run, ledger, SUMMARY);
-    }
-
-    // The summary leaves out notices, which stay owed until stu has heard of each.
-    if (ledger.state.silence === undefined) {
-      for (const sendKey of collectOwedSendKeys(ledger.state)) {
-        await writeOwedMessage(run, ledger, buildFaultSend(ledger.state, sendKey));
-      }
+    for (const send of pickSummaryRunSends(ledger.state)) {
+      await writeOwedMessage(run, ledger, buildRunSend(ledger.state, send));
     }
 
     return ledger;
@@ -217,6 +188,15 @@ async function writeChanges(run: WatchRun, ledger: Ledger, next: Reported): Prom
   }
 }
 
+interface OwedSend {
+  // names the send when it fails
+  readonly key: string;
+
+  // one or more, sent in order; the send counts as taken once atc takes each
+  readonly buildMessages: (reported: Reported) => OwedMessage[];
+  readonly pickStep: (reported: Reported, outcome: SendOutcome, triesLeft: number) => SendStep;
+}
+
 const MAX_TRIES = 2;
 
 // A new send key is saved before the send that uses it, so a lost reply to that send replays on the
@@ -227,7 +207,7 @@ async function writeOwedMessage(
   owed: OwedSend,
   triesLeft = MAX_TRIES,
 ): Promise<void> {
-  const outcome = await run.notifier.send(owed.buildMessage(ledger.state));
+  const outcome = await sendInOrder(run.notifier, owed.buildMessages(ledger.state));
 
   await match(owed.pickStep(ledger.state, outcome, triesLeft))
     .with({ kind: 'sent' }, async (sent) => {
@@ -252,15 +232,42 @@ async function writeOwedMessage(
     .exhaustive();
 }
 
-// Each send key once, in the order of the faults that owe it.
-function collectOwedSendKeys(reported: Reported): string[] {
-  return [
-    ...new Set(
-      Object.values(reported.faults).flatMap((fault) =>
-        fault.sendKey === null ? [] : [fault.sendKey],
-      ),
-    ),
-  ];
+// The first outcome that atc didn't take, which ends the send, or sent once atc takes each message.
+async function sendInOrder(
+  notifier: Notifier,
+  messages: readonly OwedMessage[],
+): Promise<SendOutcome> {
+  for (const message of messages) {
+    const outcome = await notifier.send(message);
+
+    if (outcome.kind !== 'sent') {
+      return outcome;
+    }
+  }
+
+  return { kind: 'sent' };
+}
+
+const SUMMARY: OwedSend = {
+  key: 'summary',
+
+  // the first part keeps the summary's key, and each further part takes a key of its own from it
+  buildMessages: (reported) => {
+    const summary = requireSummaryKey(reported.silence);
+
+    return formatSummaryMessages(reported, summary.since).map((text, index) => ({
+      text,
+      idempotencyKey: index === 0 ? summary.sendKey : `${summary.sendKey}/part-${index + 1}`,
+    }));
+  },
+  pickStep: pickSummaryStep,
+};
+
+function buildRunSend(reported: Reported, send: RunSend): OwedSend {
+  return match(send)
+    .with({ kind: 'summary' }, () => SUMMARY)
+    .with({ kind: 'owed' }, (owed) => buildFaultSend(reported, owed.sendKey))
+    .exhaustive();
 }
 
 // The faults that share a send key share its message, such as the notices a check opened in one
@@ -276,7 +283,7 @@ function buildFaultSend(reported: Reported, sendKey: string): OwedSend {
 
   return {
     key: firstKey,
-    buildMessage: (current) => {
+    buildMessages: (current) => {
       const faults = keys.map((key) => findOwn(current.faults, key));
       const [first] = faults;
 
@@ -290,7 +297,7 @@ function buildFaultSend(reported: Reported, sendKey: string): OwedSend {
             )
           : formatFaultMessage(firstKey, first);
 
-      return { text, idempotencyKey: first.sendKey };
+      return [{ text, idempotencyKey: first.sendKey }];
     },
     pickStep: (current, outcome, triesLeft) => pickSendStep(current, keys, outcome, triesLeft),
   };

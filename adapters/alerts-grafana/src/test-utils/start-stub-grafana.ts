@@ -11,6 +11,7 @@ export function startStubGrafana(state: Partial<StubGrafana> = {}) {
     outage: 'none',
     alerts: [],
     changes: [],
+    rules: 'from-alerts',
     ...state,
   };
 

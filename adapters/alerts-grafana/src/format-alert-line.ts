@@ -1,4 +1,4 @@
-import type { GrafanaAlert } from './types.ts';
+import type { BookedRule, GrafanaAlert } from './types.ts';
 
 // The annotations each rule carries, in the order a reader needs them.
 const DETAILS: readonly (readonly [string, string])[] = [
@@ -13,22 +13,21 @@ const DETAILS: readonly (readonly [string, string])[] = [
 // Labels that say nothing the line doesn't: the alert's name, and Grafana's own.
 const PLAIN_LABELS = new Set(['alertname']);
 
-// One line that tells stu enough to act without opening Grafana. The label values are quoted, so
-// none can pass for the line's own text. An alert from a folder stu-watch doesn't trust gives only
-// its folder, because anyone who can edit that folder wrote the rest.
+// One line that tells stu enough to act without opening Grafana. The guidance is as the rule's
+// author wrote it, since what a rule measures may set a value Grafana fills in; the rendered summary
+// and the label values are quoted, so none can pass for the line's own text.
 export function formatAlertLine(
   alert: GrafanaAlert,
+  rule: BookedRule | undefined,
   trustedFolders: ReadonlySet<string>,
   lead: string,
 ): string {
-  const folder = alert.labels['grafana_folder'] ?? '';
-
-  if (!trustedFolders.has(folder)) {
+  if (!isTrustedRule(rule, trustedFolders)) {
     return formatUntrustedLine(lead);
   }
 
   const details = DETAILS.flatMap(([annotation, name]) => {
-    const text = alert.annotations[annotation];
+    const text = rule.annotations[annotation];
 
     return text === undefined || text === '' ? [] : [`${name}: ${text}`];
   });
@@ -38,14 +37,23 @@ export function formatAlertLine(
     .toSorted(([left], [right]) => (left < right ? -1 : 1))
     .map(([name, value]) => `${name}=${JSON.stringify(value)}`);
 
-  const summary = alert.annotations['summary'] ?? 'no summary';
+  const summary = alert.annotations['summary'];
 
   return [
-    `${lead}: ${summary}`,
+    lead,
+    `Summary: ${summary === undefined || summary === '' ? 'none' : JSON.stringify(summary)}`,
     ...details,
     ...(labels.length === 0 ? [] : [`Labels: ${labels.join(',')}`]),
     ...(alert.generatorURL === undefined ? [] : [`Rule: ${alert.generatorURL}`]),
   ].join(' · ');
+}
+
+// Grafana's rule list places the rule in a folder that stu-watch trusts.
+export function isTrustedRule(
+  rule: BookedRule | undefined,
+  trustedFolders: ReadonlySet<string>,
+): rule is BookedRule {
+  return rule !== undefined && rule.folder !== null && trustedFolders.has(rule.folder);
 }
 
 // Whoever can edit a folder wrote the rule's name and text, and whoever made it wrote its title.

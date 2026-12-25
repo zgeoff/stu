@@ -356,3 +356,26 @@ test('it forwards the run context and returns a blind result unchanged', async (
 
   expect(owner.mock.calls[0]?.[1]).toBe(runContext);
 });
+
+test('it masks a read value in both fields of a blind result', async () => {
+  const stub = buildStubSecrets({ 'op://vault-test/item-a/token': 'test-secret-token' });
+
+  const owner = makeStubKind([
+    {
+      isBlind: true,
+      cause: { key: 'down/test-secret-token', reason: 'refused test-secret-token' },
+    },
+  ]);
+
+  const kinds = buildSecretKinds({ owner }, stub.secrets);
+
+  const result = await kinds['owner']?.(
+    { token: 'op://vault-test/item-a/token' },
+    buildMockKindContext(),
+  );
+
+  expect(result).toStrictEqual({
+    isBlind: true,
+    cause: { key: 'down/[secret at token]', reason: 'refused [secret at token]' },
+  });
+});

@@ -1,29 +1,28 @@
 import { answerStubGrafana } from '@stu/alerts-grafana/test-utils/answer-stub-grafana';
+import { WringerError } from '@wringer/core';
 import type { Clock } from '@zgeoff/std';
 import { buildStandInGrafana } from './build-stand-in-grafana.ts';
-import type { GrafanaServer, StandInGrafana } from './types.ts';
+import type { GrafanaServer, ListenHTTP, StandInGrafana } from './types.ts';
 
-// Serves the stand-in Grafana on a loopback port the OS picks. The daemon frees the probe port at
-// `up`, so the OS can hand it out again: a Grafana on it would answer the closed pass's tcp probe.
+// Serves the stand-in Grafana on the run's Grafana port, which `up` picked apart from the probe port.
+// Every pass serves on the same port, so the Grafana checks' fault keys stay the same across passes.
 export async function serveStandInGrafana(
+  listen: ListenHTTP,
   clock: Clock,
   scenario: StandInGrafana,
-  probePort: number,
+  port: number,
 ): Promise<GrafanaServer> {
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    fetch: (request) => answerStubGrafana(buildStandInGrafana(scenario, clock.now()), request),
-  });
+  const answer = (request: Request) =>
+    answerStubGrafana(buildStandInGrafana(scenario, clock.now()), request);
 
-  if (server.port === probePort) {
-    // Bind the next server before freeing this one, so the OS can't pick the probe port again.
-    const again = await serveStandInGrafana(clock, scenario, probePort);
+  const server = await Promise.resolve()
+    .then(() => listen(port, answer))
+    .catch((error: unknown) => {
+      throw new WringerError('check-failed', {
+        message: `the stand-in Grafana can't serve on the run's Grafana port ${String(port)}; run \`up --restart\` for a run with free ports`,
+        data: { error: error instanceof Error ? error.message : String(error) },
+      });
+    });
 
-    await server.stop(true);
-
-    return again;
-  }
-
-  return { port: server.port ?? 0, stop: () => server.stop(true) };
+  return { port, stop: server.stop };
 }

@@ -25,7 +25,7 @@ export async function runWatch(ctx: DriveContext, pass: WatchPass): Promise<{ st
   const probePort = Number(run.probePort);
   const configPath = join(run.root, 'stu-watch.config.json');
 
-  const grafana = await pass.serveGrafana(pass.grafana, probePort);
+  const grafana = await pass.serveGrafana(pass.grafana, Number(run.grafanaPort));
 
   let listener: Bun.TCPSocketListener | null = null;
 

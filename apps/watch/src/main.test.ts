@@ -245,7 +245,7 @@ test('it reads each op:// reference with op, and no secret reaches a message, th
   const written = [JSON.stringify(atc.stored), JSON.stringify(reported), run.stdout, run.stderr];
 
   expect(atc.stored.map((message) => message.text)).toIncludeSameMembers([
-    'FAULT owner:DiskFull/6f2c0a1b2c3d4e5f: DiskFull has fired since 2026-11-17T07:50:00.000Z: /data is 97% full · Labels: acts="owner",grafana_folder="host" · Rule: http://grafana.example.invalid/alerting/grafana/disk-full/view',
+    'FAULT owner:DiskFull/6f2c0a1b2c3d4e5f: DiskFull has fired since 2026-11-17T07:50:00.000Z · Summary: "/data is 97% full" · Labels: acts="owner",grafana_folder="host" · Rule: http://grafana.example.invalid/alerting/grafana/disk-full/view',
     'FAULT claude-quota: cannot run: the secret at slots.0.token: op read failed (exit 1)',
   ]);
 

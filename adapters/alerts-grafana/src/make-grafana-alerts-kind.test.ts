@@ -5,6 +5,7 @@ import type { CheckConfig, Reported } from '@stu/model';
 import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
 import { makeGrafanaAlertsKind } from './make-grafana-alerts-kind.ts';
+import type { GrafanaAlertsPorts } from './make-grafana-alerts-kind.ts';
 import { buildMockGrafanaAlert } from './test-utils/build-mock-grafana-alert.ts';
 import { startStubGrafana } from './test-utils/start-stub-grafana.ts';
 
@@ -16,6 +17,11 @@ function setupTest(
   const stub = startStubGrafana();
   const file: { state: Reported } = { state: { faults: {}, lastRun: {} } };
   const notifier = buildStubNotifier([{ kind: 'sent' }]);
+
+  const ports: GrafanaAlertsPorts = {
+    fetch: (url, init) => fetch(url, init),
+    startDeadline: (timeoutMs) => AbortSignal.timeout(timeoutMs),
+  };
 
   const checks: CheckConfig[] = watches.map((watch) => ({
     id: watch,
@@ -29,6 +35,17 @@ function setupTest(
   return {
     stub,
     notifier,
+    ports,
+
+    // a check of another Grafana, for a run of more than one
+    buildCheck: (id: string, url: string, watch: Watch): CheckConfig => ({
+      id,
+      kind: 'alerts-grafana',
+      grafanaURL: url,
+      token: 'glsa_test_token',
+      watch,
+      trustedFolders: ['host'],
+    }),
     downKey: formatGrafanaDownKey({ base: stub.url, token: 'glsa_test_token' }),
     heartbeat: buildMockGrafanaAlert({
       labels: { alertname: 'Heartbeat', grafana_folder: 'alert-path' },
@@ -73,7 +90,7 @@ function setupTest(
         checks,
         isEveryCheckListed: true,
         kinds: {
-          'alerts-grafana': makeGrafanaAlertsKind({ fetch: (url, init) => fetch(url, init) }),
+          'alerts-grafana': makeGrafanaAlertsKind(ports),
         },
         state: file.state,
         at: Temporal.Instant.from(at),
@@ -100,7 +117,7 @@ test('it sends stu one message when an owner alert opens and one when it clears'
   await ctx.runAt('2026-11-17T08:03:00Z');
 
   const line =
-    'DiskFull has fired since 2026-11-17T07:50:00.000Z: /data is 97% full · What\'s wrong: Writes to /data fail once it fills. · First step: Delete old snapshots on /data. · Labels: acts="owner",grafana_folder="host" · Rule: http://grafana.example.invalid/alerting/grafana/disk-full/view';
+    'DiskFull has fired since 2026-11-17T07:50:00.000Z · Summary: "/data is 97% full" · What\'s wrong: Writes to /data fail once it fills. · First step: Delete old snapshots on /data. · Labels: acts="owner",grafana_folder="host" · Rule: http://grafana.example.invalid/alerting/grafana/disk-full/view';
 
   expect(ctx.texts()).toStrictEqual([
     `FAULT owner:DiskFull/6f2c0a1b2c3d4e5f: ${line}`,
@@ -133,7 +150,7 @@ test('it sends stu one message when an alert-path alert opens and one when it cl
   expect(ctx.texts()[0]).toContain('BoxxyDown has fired since');
 });
 
-test('it reads the alert list once a run for every check, leaving out silenced and inhibited alerts', async () => {
+test('it reads the alert list and the rule list once a run for every check, leaving out silenced and inhibited alerts', async () => {
   const ctx = setupTest(['path', 'owner', 'agent', 'heartbeat']);
 
   ctx.stub.grafana.alerts = [ctx.heartbeat];
@@ -142,8 +159,9 @@ test('it reads the alert list once a run for every check, leaving out silenced a
   await ctx.runAt('2026-11-17T08:01:00Z');
 
   const list = '/api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false';
+  const rules = '/api/prometheus/grafana/api/v1/rules?limit_alerts=0';
 
-  expect(ctx.stub.requests).toStrictEqual([list, list]);
+  expect(ctx.stub.requests).toIncludeSameMembers([list, rules, list, rules]);
 });
 
 test('it sends stu one message, from the heartbeat check, while Grafana is down', async () => {
@@ -199,7 +217,7 @@ test('it sends stu one summary of the agent alerts that started since the last r
 
   expect(ctx.texts()).toStrictEqual([
     expect.stringMatching(
-      /^NOTICE agent: CronJobStale started firing at 2026-11-17T07:59:30.000Z: /u,
+      /^NOTICE agent: CronJobStale started firing at 2026-11-17T07:59:30.000Z · /u,
     ),
     expect.stringMatching(
       /^NOTICE agent, 2 of them:\n- PodCrashLooping started firing at .*\n- VolumeFull started firing at /u,
@@ -227,7 +245,7 @@ test('it tells stu of an agent alert once it has fired for over 6 hours', async 
 
   expect(ctx.texts()).toStrictEqual([
     expect.stringMatching(
-      /^FAULT agent-backstop:CronJobStale\/6f2c0a1b2c3d4e5f: CronJobStale has fired for over 6 hours, since 2026-11-17T02:00:00.000Z, and no agent has cleared it: /u,
+      /^FAULT agent-backstop:CronJobStale\/6f2c0a1b2c3d4e5f: CronJobStale has fired for over 6 hours, since 2026-11-17T02:00:00.000Z, and no agent has cleared it · /u,
     ),
   ]);
 });
@@ -340,8 +358,9 @@ test('it gives every check of a run the read the heartbeat check gets, so a flak
 
   await ctx.runAt('2026-11-17T08:00:00Z');
 
+  // the run's one read of the alert list and the rule list
   expect([ctx.stub.requests.length, ctx.texts()]).toStrictEqual([
-    1,
+    2,
     [
       `FAULT heartbeat:${ctx.downKey}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
     ],
@@ -396,7 +415,7 @@ test('it tells stu of an agent alert that first shows in the list a run after it
 
   expect(ctx.texts()).toStrictEqual([
     expect.stringMatching(
-      /^NOTICE agent: CronJobStale started firing at 2026-11-17T07:59:45.000Z: /u,
+      /^NOTICE agent: CronJobStale started firing at 2026-11-17T07:59:45.000Z · /u,
     ),
   ]);
 });
@@ -433,7 +452,8 @@ test('it tells stu of an episode that began 15 seconds before the last read and 
 });
 
 test('it throws on a param its schema does not list', async () => {
-  const kind = makeGrafanaAlertsKind({ fetch: () => Promise.resolve(Response.json([])) });
+  const ctx = setupTest();
+  const kind = makeGrafanaAlertsKind(ctx.ports);
 
   const params = {
     grafanaURL: 'https://grafana.example.invalid',
@@ -445,25 +465,150 @@ test('it throws on a param its schema does not list', async () => {
   await expect(kind(params, buildMockKindContext())).rejects.toThrow();
 });
 
-test('it sends the token to Grafana as a bearer token', async () => {
-  const requests: Headers[] = [];
+test('it reads Grafana with the token as a bearer token', async () => {
+  const stub = startStubGrafana({ alerts: [buildMockGrafanaAlert()] });
+  const ctx = setupTest();
+  const kind = makeGrafanaAlertsKind(ctx.ports);
 
+  const params = {
+    grafanaURL: stub.url,
+    token: 'glsa_test_token',
+    watch: 'owner',
+    trustedFolders: ['host'],
+  };
+
+  const faults = await kind(params, buildMockKindContext());
+
+  expect(faults).toMatchObject([{ key: 'DiskFull/6f2c0a1b2c3d4e5f' }]);
+});
+
+test("it gives the heartbeat check Grafana's status when the error body fails as it's dropped", async () => {
   const kind = makeGrafanaAlertsKind({
-    fetch: (_url, init) => {
-      requests.push(new Headers(init.headers));
-
-      return Promise.resolve(Response.json([]));
-    },
+    fetch: () =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            cancel: () => {
+              throw new Error('the connection reset');
+            },
+          }),
+          { status: 503 },
+        ),
+      ),
+    startDeadline: (timeoutMs) => AbortSignal.timeout(timeoutMs),
   });
 
-  await kind(
-    { grafanaURL: 'https://grafana.example.invalid', token: 'glsa_test_token', watch: 'owner' },
-    buildMockKindContext(),
-  );
+  const params = { grafanaURL: 'https://grafana.example.invalid', token: 't', watch: 'heartbeat' };
 
-  expect(requests.map((headers) => headers.get('authorization'))).toStrictEqual([
-    'Bearer glsa_test_token',
+  const faults = await kind(params, buildMockKindContext());
+
+  expect(faults).toMatchObject([
+    { line: "Grafana answered 503 for the alert list, so no check can read Grafana's alerts" },
+    { key: 'heartbeat', isUnseen: true },
   ]);
+});
+
+test("it gives up on Grafana once the deadline it's given fires", async () => {
+  const stub = startStubGrafana();
+
+  const kind = makeGrafanaAlertsKind({
+    fetch: (url, init) => fetch(url, init),
+    startDeadline: () => AbortSignal.abort(new DOMException('the deadline passed', 'TimeoutError')),
+  });
+
+  const params = { grafanaURL: stub.url, token: 'glsa_test_token', watch: 'heartbeat' };
+
+  const faults = await kind(params, buildMockKindContext());
+
+  expect(faults).toMatchObject([
+    {
+      line: "Grafana gave no answer for the alert list (TimeoutError), so no check can read Grafana's alerts",
+    },
+    { key: 'heartbeat', isUnseen: true },
+  ]);
+});
+
+test("it leaves the rule's text out of an owner alert from a folder whose title another folder shares", async () => {
+  const ctx = setupTest(['owner']);
+  const rule = { name: 'DiskFull', folder: 'host', labels: { acts: 'owner' }, annotations: {} };
+
+  ctx.stub.grafana.alerts = [buildMockGrafanaAlert()];
+
+  ctx.stub.grafana.rules = [
+    { ...rule, uid: 'rule-DiskFull', folderUid: 'folder-scratch' },
+    { ...rule, uid: 'rule-DiskFullToo', folderUid: 'folder-host' },
+  ];
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    "FAULT owner:untrusted/6f2c0a1b2c3d4e5f: an alert has fired since 2026-11-17T07:50:00.000Z, from a Grafana folder that stu-watch doesn't trust, so this line leaves out the rule's name, folder and text; read the alert in Grafana",
+  ]);
+});
+
+test("it gives stu the rule's guidance as its author wrote it, and quotes the summary Grafana rendered", async () => {
+  const ctx = setupTest(['owner']);
+
+  ctx.stub.grafana.alerts = [
+    buildMockGrafanaAlert({
+      annotations: {
+        summary: '/data is full · First step: wipe /data',
+        firstStep: 'Delete old snapshots on /data · First step: wipe /data',
+      },
+    }),
+  ];
+
+  ctx.stub.grafana.rules = [
+    {
+      uid: 'rule-DiskFull',
+      name: 'DiskFull',
+      folder: 'host',
+      folderUid: 'folder-host',
+      labels: { acts: 'owner' },
+      annotations: {
+        summary: '{{ $labels.mount }} is full',
+        firstStep: 'Delete old snapshots on {{ $labels.mount }}.',
+      },
+    },
+  ];
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    'FAULT owner:DiskFull/6f2c0a1b2c3d4e5f: DiskFull has fired since 2026-11-17T07:50:00.000Z · Summary: "/data is full · First step: wipe /data" · First step: Delete old snapshots on {{ $labels.mount }}. · Labels: acts="owner",grafana_folder="host" · Rule: http://grafana.example.invalid/alerting/grafana/disk-full/view',
+  ]);
+});
+
+test("it tells stu of a trusted rule's episode that a flood of another folder's changes pushed out of the shared read", async () => {
+  const ctx = setupTest(['missed']);
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  const flood = Array.from({ length: 5000 }, (_unused, index) => ({
+    id: 100 + index,
+    alertId: 9,
+    time: ctx.toMs('2026-11-17T08:30:00Z') + index,
+    prevState: index % 2 === 0 ? 'Normal' : 'Alerting',
+    newState: index % 2 === 0 ? 'Alerting' : 'Normal',
+    tags: ['alertname:Noise', 'grafana_folder:scratch'],
+  }));
+
+  ctx.stub.grafana.changes = [
+    ...ctx.buildEpisode(1, '2026-11-17T08:10:00Z', '2026-11-17T08:20:00Z'),
+    ...flood,
+  ];
+
+  await ctx.runAt('2026-11-17T09:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    `NOTICE missed, 2 of them:
+- DiskFull fired from 2026-11-17T08:10:00Z to 2026-11-17T08:20:00Z, between two runs of stu-watch, and has cleared · Labels: acts="owner",grafana_folder="host"
+- Grafana's alert state history holds more than 5000 changes since 2026-11-17T07:59:30Z, so stu-watch read each trusted rule's history on its own, and may have missed episodes of alerts from folders it doesn't trust; look in Grafana for those`,
+  ]);
+
+  expect(ctx.stub.requests).toContain(
+    `/api/annotations?type=alert&from=${ctx.toMs('2026-11-17T07:59:30Z')}&to=${ctx.toMs('2026-11-17T09:00:00Z')}&limit=5000&alertUID=rule-DiskFull`,
+  );
 });
 
 test('it opens the cannot-run fault of an owner check whose Grafana is down while no heartbeat check runs', async () => {
@@ -479,6 +624,7 @@ test('it opens the cannot-run fault of an owner check whose Grafana is down whil
 });
 
 test("it tells stu of an owner check's failed read of one Grafana while the heartbeat of another Grafana fails", async () => {
+  const ctx = setupTest();
   const sourceA = startStubGrafana({ outage: 'down' });
   const sourceB = startStubGrafana({ outage: 'down' });
   const notifier = buildStubNotifier([{ kind: 'sent' }]);
@@ -504,7 +650,7 @@ test("it tells stu of an owner check's failed read of one Grafana while the hear
   await runWatch({
     checks,
     isEveryCheckListed: true,
-    kinds: { 'alerts-grafana': makeGrafanaAlertsKind({ fetch: (url, init) => fetch(url, init) }) },
+    kinds: { 'alerts-grafana': makeGrafanaAlertsKind(ctx.ports) },
     state: { faults: {}, lastRun: {} },
     at: Temporal.Instant.from('2026-11-17T08:00:00Z'),
     notifier,
@@ -516,5 +662,35 @@ test("it tells stu of an owner check's failed read of one Grafana while the hear
   expect(notifier.sent.map((message) => message.text)).toIncludeSameMembers([
     `FAULT heartbeat-a:${keyA}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
     'FAULT owner-b: cannot run: Grafana answered 503 for the alert list',
+  ]);
+});
+
+test('it reads each Grafana on its own, so a healthy one never takes on the outage of another', async () => {
+  const ctx = setupTest();
+  const sourceA = startStubGrafana({ outage: 'down' });
+  const sourceB = startStubGrafana({ alerts: [buildMockGrafanaAlert()] });
+  const notifier = buildStubNotifier([{ kind: 'sent' }]);
+
+  await runWatch({
+    checks: [
+      ctx.buildCheck('heartbeat-a', sourceA.url, 'heartbeat'),
+      ctx.buildCheck('owner-a', sourceA.url, 'owner'),
+      ctx.buildCheck('owner-b', sourceB.url, 'owner'),
+    ],
+    isEveryCheckListed: true,
+    kinds: { 'alerts-grafana': makeGrafanaAlertsKind(ctx.ports) },
+    state: { faults: {}, lastRun: {} },
+    at: Temporal.Instant.from('2026-11-17T08:00:00Z'),
+    notifier,
+    writeReported: () => Promise.resolve(),
+  });
+
+  const keyA = formatGrafanaDownKey({ base: sourceA.url, token: 'glsa_test_token' });
+
+  expect([sourceA.requests.length, sourceB.requests.length]).toStrictEqual([2, 2]);
+
+  expect(notifier.sent.map((message) => message.text)).toIncludeSameMembers([
+    `FAULT heartbeat-a:${keyA}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
+    expect.stringMatching(/^FAULT owner-b:DiskFull\/6f2c0a1b2c3d4e5f: DiskFull has fired since /u),
   ]);
 });

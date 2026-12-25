@@ -76,7 +76,10 @@ A config with a top-level `atc` block fails to load, and a check with `opService
 3. Rename each slot's `tokenRef` to `token`, and keep its `op://` reference.
 4. Store each raw `token` of `alerts-axiom` in 1Password, and replace it with the `op://` reference
    of the stored item, with the vault and item ids.
-5. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
+5. When the config holds an `alerts-prometheus` check, follow
+   [Move from the alerts-prometheus checks](#move-from-the-alerts-prometheus-checks) now, and stop
+   here: its last step starts the run. Each such check opens its cannot-run fault until you move it.
+6. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
 
    Expect: `ExecMainStatus=0`, and stu gets no new message.
 
@@ -91,18 +94,28 @@ alert, and stu hears of no production fault.
 
    Expect: Grafana's alert rules page lists each group.
 
-2. Read the `Heartbeat` alert with the watcher's own Viewer token, with Grafana's tailnet URL in
-   place of `<grafana_url>` and the token's reference in place of `<token_reference>`:
+2. Read the watcher's Viewer token with the watcher's 1Password service account, from its env file,
+   with the token's reference in place of `<token_reference>`:
 
    ```bash
-   curl -s -H "Authorization: Bearer $(op read '<token_reference>')" '<grafana_url>/api/alertmanager/grafana/api/v2/alerts?filter=alertname%3D%22Heartbeat%22'
+   grafana_token="$(env "$(cat ~/.config/stu-watch/env)" op read '<token_reference>')" && echo 'token read'
+   ```
+
+   Expect: `token read`. When `op` fails, fix the env file or the reference before you go on, as
+   [Give the watcher the service account token](#give-the-watcher-the-service-account-token) says.
+
+3. Read the `Heartbeat` alert as the watcher reads it: firing, not silenced, not inhibited, and in
+   the `alert-path` folder. Put Grafana's tailnet URL in place of `<grafana_url>`:
+
+   ```bash
+   curl -s -G -H "Authorization: Bearer $grafana_token" --data-urlencode 'active=true' --data-urlencode 'silenced=false' --data-urlencode 'inhibited=false' --data-urlencode 'filter=alertname="Heartbeat"' --data-urlencode 'filter=grafana_folder="alert-path"' '<grafana_url>/api/alertmanager/grafana/api/v2/alerts'
    ```
 
    Expect: one alert, whose `scrapedAt` annotation is a few minutes old at most.
 
-3. Replace each `alerts-prometheus` check with the six `alerts-grafana` checks, as step 5 of
+4. Replace each `alerts-prometheus` check with the six `alerts-grafana` checks, as step 5 of
    [Write the config](#write-the-config) says.
-4. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
+5. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
 
    Expect: `ExecMainStatus=0`.
 

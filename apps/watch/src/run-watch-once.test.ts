@@ -55,6 +55,18 @@ async function setupTest() {
     atc,
     seed: buildSeeder({ folder, stateFolder: join(folder, 'atc-state') }),
     buildAtcNotifiers,
+
+    // holds the reported file's lock as another run would, until the test ends
+    holdLock: (statePath: string) => {
+      const released = Promise.withResolvers<undefined>();
+      const holder = withFileLock(`${statePath}.lock`, () => released.promise);
+
+      onTestFinished(async () => {
+        released.resolve(undefined);
+
+        await holder;
+      });
+    },
     runAt: (configPath: string, at: string, faults: readonly Fault[]) =>
       runWatchOnce({
         configPath,
@@ -106,22 +118,51 @@ test('it checks nothing and sends nothing while another run holds the reported f
   const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
   const config = await readWatchConfig(configPath);
 
-  const released = Promise.withResolvers<undefined>();
-  const holder = withFileLock(`${config.statePath}.lock`, () => released.promise);
+  ctx.holdLock(config.statePath);
 
   const result = await ctx.runAt(configPath, '2026-11-17T08:00:00Z', [
     { key: 'a:22', line: 'no answer from a:22' },
   ]);
-
-  released.resolve(undefined);
-
-  await holder;
 
   expect(result.problems).toStrictEqual([
     'another run of stu-watch holds the reported file, so this run checked nothing',
   ]);
 
   expect(ctx.atc.stored).toStrictEqual([]);
+});
+
+test('it neither announces nor saves a changed notify block while another run holds the reported file', async () => {
+  const ctx = await setupTest();
+  const configPath = await ctx.seed.watchConfig({ checks: [{ id: 'tunnel', kind: 'tcp' }] });
+  const text = await readFile(configPath, 'utf8');
+  const config = await readWatchConfig(configPath);
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', []);
+
+  await writeFile(configPath, text.replace('s-stu', 's-next'));
+
+  ctx.holdLock(config.statePath);
+
+  await ctx.runAt(configPath, '2026-11-17T08:01:00Z', []);
+
+  expect(ctx.atc.stored).toStrictEqual([]);
+});
+
+test('it makes the folder of the reported file before it locks the file', async () => {
+  const ctx = await setupTest();
+
+  const configPath = await ctx.seed.watchConfig({
+    checks: [{ id: 'tunnel', kind: 'tcp' }],
+    statePath: join(ctx.folder, 'state', 'nested', 'reported.json'),
+  });
+
+  await ctx.runAt(configPath, '2026-11-17T08:00:00Z', [
+    { key: 'a:22', line: 'no answer from a:22' },
+  ]);
+
+  expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
+    'FAULT tunnel:a:22: no answer from a:22',
+  ]);
 });
 
 test('it sends one recovery after a restart when the fault cleared while the watcher was down', async () => {

@@ -44,6 +44,7 @@
       "name": "@stu/alerts-grafana",
       "dependencies": {
         "@stu/model": "workspace:*",
+        "@zgeoff/std": "catalog:",
         "ts-pattern": "catalog:",
         "zod": "catalog:",
       },

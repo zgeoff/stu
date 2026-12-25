@@ -2,10 +2,16 @@
 // Heartbeat alert, the Heartbeat alert alone, or no answer but a 503 from the proxy in front of it.
 export type StandInGrafana = 'firing' | 'clear' | 'down';
 
-// A stand-in Grafana that serves for one pass, on a loopback port other than the probe port.
+// A stand-in Grafana that serves for one pass, on the run's Grafana port.
 export interface GrafanaServer {
   readonly port: number;
   stop: () => Promise<void>;
 }
 
-export type ServeGrafana = (scenario: StandInGrafana, probePort: number) => Promise<GrafanaServer>;
+export type ServeGrafana = (scenario: StandInGrafana, port: number) => Promise<GrafanaServer>;
+
+// Serves HTTP on a loopback port, and throws when the port is taken.
+export type ListenHTTP = (
+  port: number,
+  answer: (request: Request) => Response | Promise<Response>,
+) => { stop: () => Promise<void> };

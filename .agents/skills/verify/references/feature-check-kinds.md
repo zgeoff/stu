@@ -20,9 +20,10 @@ key that stays the same from run to run. The watcher runs each check when it's d
   faults. The `tcp` check still runs. `path` skips the `Heartbeat` alert, and `agent-backstop` opens
   a fault only once an agent alert has fired for more than six hours. `run-watch` drives the `owner`
   and `heartbeat` watches.
-- notices: the `agent` and `missed` watches open notices, each sent once in one message per run and
-  never recovered. Can't be driven: `run-watch` writes no `agent` or `missed` check, and its
-  stand-in Grafana holds no alert state history.
+- notices: the `agent` and `missed` watches open notices, each sent once and never recovered. Each
+  check's notices of a run go out in one or more messages, with at most 50 notices in a message.
+  Can't be driven: `run-watch` writes no `agent` or `missed` check, and its stand-in Grafana holds
+  no alert state history.
 - the other kinds: `memory`, `disk`, `http`, `session-dead`, `session-stuck`, `alerts-axiom` and
   `quota-anthropic`. Can't be driven: `run-watch` writes only a `tcp` check and two `alerts-grafana`
   checks.
@@ -57,8 +58,9 @@ bun verify inbox
 - The firing pass opens `verify-grafana-owner`'s fault. The down pass opens
   `verify-grafana-heartbeat:grafana/<hash>`, and `reported` still holds the owner fault, with the
   owner check's last good read under `lastSeen`. The clear pass recovers both, and `inbox` shows a
-  `FAULT` and a `RECOVERED` message for each. With `--port closed`, each pass also opens
-  `verify-port`'s fault, because the `tcp` check runs whatever Grafana answers.
+  `FAULT` and a `RECOVERED` message for each. With `--port closed`, the first pass also opens
+  `verify-port`'s fault, because the `tcp` check runs whatever Grafana answers. The fault stays open
+  while the port stays closed, so later closed passes send no new `FAULT` for it.
 - For a change to another kind, drive the `tcp` check to show the engine still opens and clears its
   faults, and name the kind in `--not-reached`.
 

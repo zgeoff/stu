@@ -4,6 +4,7 @@ import { findOwn } from '../find-own.ts';
 import { getFaultPhase } from '../state/get-fault-phase.ts';
 import { moveFault } from '../state/move-fault.ts';
 import { pickLastSeen } from '../state/pick-last-seen.ts';
+import { pickMessageBatches } from './pick-message-batches.ts';
 
 // What a due check came to on this run. A check that wasn't due has no outcome.
 export type CheckOutcome =
@@ -90,7 +91,7 @@ function pickRanChanges(
 
   const opened = [...seen].filter(([key]) => findOwn(cleared.faults, key) === undefined);
 
-  const batches = pickNoticeBatches(
+  const batches = pickMessageBatches(
     opened.flatMap(([, fault]) => (fault.isNotice === true ? [fault.line] : [])),
   );
 
@@ -118,37 +119,6 @@ function pickClearIfOpen(reported: Reported, key: string): Reported {
     )
     .with('opening', 'clearing', 'gone', () => reported)
     .exhaustive();
-}
-
-// atc refuses a request past a mebibyte, so the notices a check opens in one run share a message
-// only up to these limits, and each further batch gets a message and a send key of its own.
-const NOTICES_PER_MESSAGE = 50;
-const NOTICE_CHARS_PER_MESSAGE = 256_000;
-
-// The batch of each notice line, in order.
-function pickNoticeBatches(lines: readonly string[]): number[] {
-  const batches: number[] = [];
-  let batch = 0;
-  let count = 0;
-  let chars = 0;
-
-  for (const line of lines) {
-    if (
-      count === NOTICES_PER_MESSAGE ||
-      (count > 0 && chars + line.length > NOTICE_CHARS_PER_MESSAGE)
-    ) {
-      batch += 1;
-      count = 0;
-      chars = 0;
-    }
-
-    batches.push(batch);
-
-    count += 1;
-    chars += line.length;
-  }
-
-  return batches;
 }
 
 function pickLastRun(reported: Reported, findings: RunFindings): Reported {

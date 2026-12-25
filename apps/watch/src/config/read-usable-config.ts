@@ -27,39 +27,69 @@ export interface UsableConfig {
   readonly ownChecks: readonly OwnCheck[];
 }
 
-// A config that doesn't load names nobody to tell, so the run falls back on where the last good one
-// reached stu. Without one, it rejects with the config's own error.
-export async function readUsableConfig(source: ConfigSource): Promise<UsableConfig> {
-  const read = await toSettledResult(readConfigWithNotifier(source));
-
-  if (read.status === 'fulfilled') {
-    return read.value;
-  }
-
-  const lastGood = await readLastGoodConfig(source.configPath);
-
-  if (lastGood === null) {
-    throw read.reason;
-  }
-
-  return {
-    checks: null,
-    statePath: lastGood.statePath,
-    notifier: createNotifier(source.notifiers, lastGood.notify),
-    ownChecks: [
-      {
-        id: 'stu-watch.config',
-        fault: {
-          key: 'unreadable',
-          line: `the watcher cannot load its config, so no check runs until it is fixed: ${formatConfigReason(read.reason)}`,
-        },
-      },
-    ],
-  };
+// Where the run keeps its reported file, read before the run takes the file's lock, and the rest of
+// the config, resolved under the lock. Resolving it can send stu a message, such as the news of a
+// changed notify block, and a run that finds the lock held sends nothing.
+export interface ConfigRead {
+  readonly statePath: string;
+  readonly resolve: () => Promise<UsableConfig>;
 }
 
-async function readConfigWithNotifier(source: ConfigSource): Promise<UsableConfig> {
+// A config that doesn't load names nobody to tell, so the run falls back on where the last good one
+// reached stu. Without one, it rejects with the config's own error.
+export async function readUsableConfig(source: ConfigSource): Promise<ConfigRead> {
+  const read = await toSettledResult(readConfigNotify(source));
+
+  if (read.status === 'fulfilled') {
+    const config = read.value;
+
+    return {
+      statePath: config.statePath,
+      resolve: async () => {
+        const resolved = await toSettledResult(resolveConfigRoute(source, config));
+
+        if (resolved.status === 'fulfilled') {
+          return resolved.value;
+        }
+
+        // the run holds the lock of this path, so the fallback keeps it
+        const fallback = await readFallbackConfig(source, resolved.reason);
+
+        return { ...fallback, statePath: config.statePath };
+      },
+    };
+  }
+
+  const fallback = await readFallbackConfig(source, read.reason);
+
+  return { statePath: fallback.statePath, resolve: () => Promise.resolve(fallback) };
+}
+
+// The config, with its notifier known to the watcher, which sends nothing yet.
+async function readConfigNotify(source: ConfigSource): Promise<WatchConfig> {
   const config = await source.readConfig(source.configPath);
+
+  createNotifier(source.notifiers, config.notify);
+
+  return config;
+}
+
+// No check runs without a notifier to tell stu what it found, so an unknown kind fails the config.
+function createNotifier(notifiers: NotifierTable, notify: WatchConfig['notify']): Notifier {
+  const { kind, ...params } = notify;
+  const makeNotifier = Object.hasOwn(notifiers, kind) ? notifiers[kind] : undefined;
+
+  if (makeNotifier === undefined) {
+    throw new UnknownNotifierError(kind);
+  }
+
+  return makeNotifier(params);
+}
+
+async function resolveConfigRoute(
+  source: ConfigSource,
+  config: WatchConfig,
+): Promise<UsableConfig> {
   const route = await readRoute(source, config.notify);
 
   const copy = await toSettledResult(
@@ -117,18 +147,6 @@ async function readRoute(source: ConfigSource, notify: WatchConfig['notify']): P
     .exhaustive();
 }
 
-// No check runs without a notifier to tell stu what it found, so an unknown kind fails the config.
-function createNotifier(notifiers: NotifierTable, notify: WatchConfig['notify']): Notifier {
-  const { kind, ...params } = notify;
-  const makeNotifier = Object.hasOwn(notifiers, kind) ? notifiers[kind] : undefined;
-
-  if (makeNotifier === undefined) {
-    throw new UnknownNotifierError(kind);
-  }
-
-  return makeNotifier(params);
-}
-
 // With a check that runs to its own timeout, this still leaves the run time to send.
 const NOTIFY_CHANGE_MS = 3000;
 
@@ -150,4 +168,27 @@ function sendNotifyChange(
     'the config of stu-watch now names this session for its messages',
     JSON.stringify(notify),
   );
+}
+
+async function readFallbackConfig(source: ConfigSource, reason: unknown): Promise<UsableConfig> {
+  const lastGood = await readLastGoodConfig(source.configPath);
+
+  if (lastGood === null) {
+    throw reason;
+  }
+
+  return {
+    checks: null,
+    statePath: lastGood.statePath,
+    notifier: createNotifier(source.notifiers, lastGood.notify),
+    ownChecks: [
+      {
+        id: 'stu-watch.config',
+        fault: {
+          key: 'unreadable',
+          line: `the watcher cannot load its config, so no check runs until it is fixed: ${formatConfigReason(reason)}`,
+        },
+      },
+    ],
+  };
 }

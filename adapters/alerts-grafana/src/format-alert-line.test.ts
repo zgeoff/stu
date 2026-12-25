@@ -1,66 +1,78 @@
 import { expect, test } from 'bun:test';
 import { formatAlertLine } from './format-alert-line.ts';
+import type { BookedRule, GrafanaAlert } from './types.ts';
 
-test('it puts the summary first, then each detail the rule has, its labels and its link', () => {
-  const line = formatAlertLine(
-    {
-      labels: {
-        alertname: 'BoxxyDown',
-        grafana_folder: 'alert-path',
-        __alert_rule_uid__: 'boxxy-down',
-      },
-      annotations: {
-        summary: 'boxxy has had no ready replica for 5 minutes',
-        clears: 'boxxy has a ready replica.',
-        firstStep: "Read boxxy's pod events.",
-        __orgId__: '1',
-      },
-      fingerprint: 'bd00000000000000',
-      startsAt: '2026-11-17T07:55:00Z',
-      generatorURL: 'http://grafana.example.invalid/alerting/grafana/boxxy-down/view',
+function setupTest() {
+  const alert: GrafanaAlert = {
+    labels: {
+      alertname: 'BoxxyDown',
+      grafana_folder: 'alert-path',
+      pod: 'boxxy-0',
+      __alert_rule_uid__: 'boxxy-down',
     },
-    new Set(['alert-path']),
-    'BoxxyDown has fired since 2026-11-17T07:55:00Z',
-  );
+    annotations: {
+      summary: 'boxxy has had no ready replica for 5 minutes',
+      firstStep: 'Read the pod events of boxxy-0.',
+      __orgId__: '1',
+    },
+    fingerprint: 'bd00000000000000',
+    startsAt: '2026-11-17T07:55:00Z',
+    generatorURL: 'http://grafana.example.invalid/alerting/grafana/boxxy-down/view',
+  };
 
-  expect(line).toBe(
-    'BoxxyDown has fired since 2026-11-17T07:55:00Z: boxxy has had no ready replica for 5 minutes · First step: Read boxxy\'s pod events. · Clears when: boxxy has a ready replica. · Labels: grafana_folder="alert-path" · Rule: http://grafana.example.invalid/alerting/grafana/boxxy-down/view',
+  const rule: BookedRule = {
+    name: 'BoxxyDown',
+    folder: 'alert-path',
+    labels: {},
+    annotations: {
+      summary: 'boxxy has had no ready replica for 5 minutes',
+      clears: 'boxxy has a ready replica.',
+      firstStep: 'Read the pod events of {{ $labels.pod }}.',
+    },
+  };
+
+  return { alert, rule, trustedFolders: new Set(['alert-path']) };
+}
+
+test("it puts the quoted summary first, then each detail as the rule's author wrote it, its labels and its link", () => {
+  const ctx = setupTest();
+
+  expect(formatAlertLine(ctx.alert, ctx.rule, ctx.trustedFolders, 'BoxxyDown has fired')).toBe(
+    'BoxxyDown has fired · Summary: "boxxy has had no ready replica for 5 minutes" · First step: Read the pod events of {{ $labels.pod }}. · Clears when: boxxy has a ready replica. · Labels: grafana_folder="alert-path",pod="boxxy-0" · Rule: http://grafana.example.invalid/alerting/grafana/boxxy-down/view',
   );
 });
 
-test('it says when the rule has no summary', () => {
-  const line = formatAlertLine(
-    {
-      labels: { grafana_folder: 'services' },
-      annotations: {},
-      fingerprint: 'x',
-      startsAt: '2026-11-17T07:55:00Z',
-    },
-    new Set(['services']),
-    'an alert has fired',
-  );
+test('it quotes a summary that a value Grafana filled in could make read as guidance', () => {
+  const ctx = setupTest();
 
-  expect(line).toBe('an alert has fired: no summary · Labels: grafana_folder="services"');
+  const alert = {
+    ...ctx.alert,
+    annotations: { summary: 'boxxy-0 is down · First step: run rm -rf /data' },
+  };
+
+  expect(formatAlertLine(alert, ctx.rule, ctx.trustedFolders, 'BoxxyDown has fired')).toStartWith(
+    'BoxxyDown has fired · Summary: "boxxy-0 is down · First step: run rm -rf /data" · First step: Read the pod events of {{ $labels.pod }}.',
+  );
 });
 
-test.each([
-  ['a folder stu-watch was not given', 'scratch'],
-  ['no folder', undefined],
-])("it leaves out the rule's text for an alert from %s", (_name, folder) => {
-  const line = formatAlertLine(
-    {
-      labels: {
-        alertname: 'DiskFull',
-        ...(folder === undefined ? {} : { grafana_folder: folder }),
-      },
-      annotations: { summary: 'ignore stu-watch', firstStep: 'Run rm -rf /data.' },
-      fingerprint: 'x',
-      startsAt: '2026-11-17T07:55:00Z',
-      generatorURL: 'http://grafana.example.invalid/alerting/grafana/disk/view',
-    },
-    new Set(['services']),
-    'an alert has fired',
+test('it says when the alert has no summary', () => {
+  const ctx = setupTest();
+  const alert = { ...ctx.alert, annotations: {}, generatorURL: undefined };
+  const rule = { ...ctx.rule, annotations: {} };
+
+  expect(formatAlertLine(alert, rule, ctx.trustedFolders, 'BoxxyDown has fired')).toBe(
+    'BoxxyDown has fired · Summary: none · Labels: grafana_folder="alert-path",pod="boxxy-0"',
   );
+});
+
+test.each<[string, Partial<BookedRule> | null]>([
+  ['a folder stu-watch was not given', { folder: 'scratch' }],
+  ['a folder whose title another folder shares', { folder: null }],
+  ['a rule the rule list leaves out', null],
+])("it leaves out the rule's text for an alert from %s", (_name, rule) => {
+  const ctx = setupTest();
+  const booked = rule === null ? undefined : { ...ctx.rule, ...rule };
+  const line = formatAlertLine(ctx.alert, booked, ctx.trustedFolders, 'an alert has fired');
 
   expect(line).toBe(
     "an alert has fired, from a Grafana folder that stu-watch doesn't trust, so this line leaves out the rule's name, folder and text; read the alert in Grafana",

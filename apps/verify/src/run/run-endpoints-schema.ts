@@ -12,6 +12,9 @@ export const RUN_ENDPOINTS_SCHEMA = z.object({
 
   // a loopback port that nothing listened on at `up`
   probePort: z.string().regex(/^\d+$/u),
+
+  // another such port, which the stand-in Grafana serves on in every pass of the run
+  grafanaPort: z.string().regex(/^\d+$/u),
 });
 
 export type RunEndpoints = z.output<typeof RUN_ENDPOINTS_SCHEMA>;

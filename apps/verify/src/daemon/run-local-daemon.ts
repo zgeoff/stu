@@ -55,7 +55,17 @@ export async function runLocalDaemon(
 
     const session = await createInboxSession(atc, root);
 
-    run = { root, home, runtime, socket, session, probePort: String(readFreePort()) };
+    const ports = readFreePorts();
+
+    run = {
+      root,
+      home,
+      runtime,
+      socket,
+      session,
+      probePort: String(ports.probePort),
+      grafanaPort: String(ports.grafanaPort),
+    };
   } catch (error) {
     await stop();
 
@@ -133,8 +143,20 @@ async function createInboxSession(atc: AtcClient, root: string): Promise<string>
   return parseAtcBody('/session/spawn', answer, SPAWN_ANSWER_SCHEMA).session.id;
 }
 
-function readFreePort(): number {
-  const listener = Bun.listen({
+// Holds both listeners open until both are bound, so the OS hands out two different ports.
+function readFreePorts(): { probePort: number; grafanaPort: number } {
+  const probe = listenOnFreePort();
+  const grafana = listenOnFreePort();
+  const ports = { probePort: probe.port, grafanaPort: grafana.port };
+
+  probe.stop(true);
+  grafana.stop(true);
+
+  return ports;
+}
+
+function listenOnFreePort(): Bun.TCPSocketListener {
+  return Bun.listen({
     hostname: '127.0.0.1',
     port: 0,
     socket: {
@@ -143,10 +165,4 @@ function readFreePort(): number {
       },
     },
   });
-
-  const port = listener.port;
-
-  listener.stop(true);
-
-  return port;
 }

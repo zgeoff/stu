@@ -94,6 +94,9 @@ test('it runs every check of the example config without a throw', async () => {
 
   const api = buildStubFetch({
     '/api/alertmanager/grafana/api/v2/alerts': Array.from({ length: 10 }, () => Response.json([])),
+    '/api/prometheus/grafana/api/v1/rules': Array.from({ length: 10 }, () =>
+      Response.json({ status: 'success', data: { groups: [] } }),
+    ),
     '/api/annotations': [Response.json([])],
     '/v2/monitors': [Response.json([])],
     '/v1/messages': Array.from({ length: 4 }, () => new Response(null, { headers: usageHeaders })),

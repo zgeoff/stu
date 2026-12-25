@@ -964,12 +964,15 @@ test.each([
   },
 );
 
-test('it sends a batch of notices full of control characters in a request atc takes', async () => {
+test.each([
+  ['control characters', '\u0001'],
+  ['lone surrogates', '\uD800'],
+])('it sends a batch of notices full of %s in one request atc takes', async (_name, character) => {
   const ctx = setupTest();
 
   const notices = Array.from({ length: 50 }, (_, index) => ({
     key: `n${String(index)}`,
-    line: `\u0001\uD800`.repeat(3000),
+    line: character.repeat(6000),
     isNotice: true as const,
   }));
 
@@ -984,7 +987,67 @@ test('it sends a batch of notices full of control characters in a request atc ta
     (message) => new TextEncoder().encode(JSON.stringify(message)).length,
   );
 
+  expect(bytes).toHaveLength(1);
+  expect(bytes[0]).toBeLessThan(1_048_576);
+});
+
+test('it sends the summary of a long silence in parts that each fit a request atc takes', async () => {
+  const ctx = setupTest();
+
+  const faults = Array.from({ length: 120 }, (_, index) => ({
+    key: `f${String(index)}`,
+    line: '\u0001'.repeat(6000),
+  }));
+
+  const kinds = { disk: makeStubKind([faults]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+  const notifier = buildStubNotifier([{ kind: 'failed', reason: 'atc down' }]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+
+  const summary = buildStubNotifier([{ kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, summary);
+
+  const bytes = summary.sent.map(
+    (message) => new TextEncoder().encode(JSON.stringify(message)).length,
+  );
+
+  expect(summary.sent.map((message) => message.text.split('\n')[0])).toStrictEqual([
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now (part 1 of 3):',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now (part 2 of 3):',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now (part 3 of 3):',
+  ]);
+
+  expect(new Set(summary.sent.map((message) => message.idempotencyKey)).size).toBe(3);
   expect(bytes.every((size) => size < 1_048_576)).toBeTrue();
+  expect(ctx.file.state.silence).toBeUndefined();
+});
+
+test('it owes the whole summary again when atc refuses one of its parts', async () => {
+  const ctx = setupTest();
+
+  const faults = Array.from({ length: 60 }, (_, index) => ({
+    key: `f${String(index)}`,
+    line: 'down',
+  }));
+
+  const kinds = { disk: makeStubKind([faults]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  await ctx.runAt(
+    '2026-11-17T08:00:00Z',
+    checks,
+    kinds,
+    buildStubNotifier([{ kind: 'failed', reason: 'atc down' }]),
+  );
+
+  const notifier = buildStubNotifier([{ kind: 'sent' }, { kind: 'failed', reason: 'atc down' }]);
+
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent).toHaveLength(2);
+  expect(ctx.file.state.silence?.sendKey).toBeString();
 });
 
 test('it keeps every fault of a blind check and opens no cannot-run fault while another check reports the cause', async () => {
@@ -1145,7 +1208,7 @@ test('it resends an owed notice after a long silence with the line it first sent
   expect(new Set(notices.map((message) => message.idempotencyKey)).size).toBe(1);
 });
 
-test('it holds owed notices back while atc refuses the summary of a long silence', async () => {
+test('it sends owed notices while atc refuses the summary of a long silence', async () => {
   const ctx = setupTest();
   const notice = { key: 'a', line: 'OwnerThing fired and cleared', isNotice: true as const };
   const kinds = { missed: makeStubKind([[notice], [notice]]) };
@@ -1153,7 +1216,8 @@ test('it holds owed notices back while atc refuses the summary of a long silence
 
   const notifier = buildStubNotifier([
     { kind: 'failed', reason: 'atc down' },
-    { kind: 'failed', reason: 'atc down' },
+    { kind: 'failed', reason: 'too big' },
+    { kind: 'sent' },
   ]);
 
   await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
@@ -1162,9 +1226,10 @@ test('it holds owed notices back while atc refuses the summary of a long silence
   expect(notifier.sent.map((message) => message.text.split(' ')[0])).toStrictEqual([
     'NOTICE',
     'SUMMARY',
+    'NOTICE',
   ]);
 
-  expect(ctx.file.state.faults['missed:a']?.owed).toBe('open');
+  expect(ctx.file.state.faults['missed:a']?.owed).toBeNull();
   expect(ctx.file.state.silence?.sendKey).toBeString();
 });
 
