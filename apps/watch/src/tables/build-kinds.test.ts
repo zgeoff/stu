@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHostLinux } from '@stu/host-linux';
 import type { FetchHTTP } from '@stu/model';
+import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { buildStubFetch } from '@stu/model/test-utils/build-stub-fetch';
 import { createAtcClient } from '@stu/notifier-atc';
 import { startStubAtc } from '@stu/notifier-atc/test-utils/start-stub-atc';
@@ -92,15 +93,8 @@ test('it runs every check of the example config without a throw', async () => {
   };
 
   const api = buildStubFetch({
-    '/api/datasources/proxy/uid/PROMETHEUS_UID/api/v1/query': [
-      Response.json({
-        status: 'success',
-        data: {
-          resultType: 'vector',
-          result: [{ metric: { alertname: 'Watchdog', severity: 'none' } }],
-        },
-      }),
-    ],
+    '/api/alertmanager/grafana/api/v2/alerts': Array.from({ length: 5 }, () => Response.json([])),
+    '/api/annotations': [Response.json([])],
     '/v2/monitors': [Response.json([])],
     '/v1/messages': Array.from({ length: 4 }, () => new Response(null, { headers: usageHeaders })),
   });
@@ -126,7 +120,7 @@ test('it runs every check of the example config without a throw', async () => {
       const { id: _id, kind, everyMin: _everyMin, ...params } = check;
 
       return (
-        kinds[kind]?.({ ...params, ...localTargets[kind] }) ??
+        kinds[kind]?.({ ...params, ...localTargets[kind] }, buildMockKindContext()) ??
         Promise.reject(new Error(`no kind named ${kind}`))
       );
     }),
@@ -153,7 +147,7 @@ test('it gives the dead session kind the sessions atc lists', async () => {
     buildStubFetch({}).fetch,
   );
 
-  const faults = await kinds['session-dead']?.({});
+  const faults = await kinds['session-dead']?.({}, buildMockKindContext());
 
   expect(faults).toStrictEqual([
     {
@@ -177,7 +171,7 @@ test('it gives the stuck session kind the last activity atc reads for each sessi
     buildStubFetch({}).fetch,
   );
 
-  const faults = await kinds['session-stuck']?.({ stuckMin: 30 });
+  const faults = await kinds['session-stuck']?.({ stuckMin: 30 }, buildMockKindContext());
 
   expect(faults).toStrictEqual([
     {
@@ -201,7 +195,7 @@ test('it gives the stuck session kind no fault for a session active within stuck
     buildStubFetch({}).fetch,
   );
 
-  const faults = await kinds['session-stuck']?.({ stuckMin: 30 });
+  const faults = await kinds['session-stuck']?.({ stuckMin: 30 }, buildMockKindContext());
 
   expect(faults).toStrictEqual([]);
 });

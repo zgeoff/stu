@@ -11,7 +11,10 @@ export type CheckOutcome =
       readonly check: string;
       readonly faults: readonly (Fault | UnseenFault)[];
     }
-  | { readonly kind: 'threw'; readonly check: string; readonly reason: string };
+  | { readonly kind: 'threw'; readonly check: string; readonly reason: string }
+
+  // the check can't look, and another check tells stu why
+  | { readonly kind: 'blind'; readonly check: string };
 
 export interface RunFindings {
   readonly outcomes: readonly CheckOutcome[];
@@ -49,6 +52,7 @@ function pickCheckChanges(reported: Reported, outcome: CheckOutcome, at: string)
           })
         : reported,
     )
+    .with({ kind: 'blind' }, () => reported)
     .exhaustive();
 }
 
@@ -57,7 +61,7 @@ function pickRanChanges(
   ran: Extract<CheckOutcome, { kind: 'ran' }>,
   at: string,
 ): Reported {
-  const seen = new Map<string, string>();
+  const seen = new Map<string, Fault>();
   const unseen = new Set<string>();
 
   for (const fault of ran.faults) {
@@ -69,7 +73,7 @@ function pickRanChanges(
       })
       .with({ line: P.string }, (visible) => {
         if (!seen.has(key)) {
-          seen.set(key, visible.line);
+          seen.set(key, visible);
         }
       })
       .exhaustive();
@@ -82,17 +86,27 @@ function pickRanChanges(
   return [...seen]
     .filter(([key]) => findOwn(cleared.faults, key) === undefined)
     .reduce(
-      (next, [key, line]) =>
-        moveFault(next, key, { to: 'opening', check: ran.check, line, since: at }),
+      (next, [key, fault]) =>
+        moveFault(next, key, {
+          to: 'opening',
+          check: ran.check,
+          line: fault.line,
+          since: at,
+          ...(fault.isNotice === true ? { isNotice: true } : {}),
+        }),
       cleared,
     );
 }
 
 // A fault whose open stu may not have yet keeps owing it: its recovery waits for atc to take the
-// open, because the open may have reached stu with its reply lost.
+// open, because the open may have reached stu with its reply lost. A notice owes no recovery.
 function pickClearIfOpen(reported: Reported, key: string): Reported {
-  return match(getFaultPhase(findOwn(reported.faults, key)))
-    .with('open', () => moveFault(reported, key, { to: 'clearing' }))
+  const fault = findOwn(reported.faults, key);
+
+  return match(getFaultPhase(fault))
+    .with('open', () =>
+      moveFault(reported, key, { to: fault?.isNotice === true ? 'dropped' : 'clearing' }),
+    )
     .with('opening', 'clearing', 'gone', () => reported)
     .exhaustive();
 }
@@ -104,5 +118,29 @@ function pickLastRun(reported: Reported, findings: RunFindings): Reported {
 
   const ranNow = findings.outcomes.map((outcome) => [outcome.check, findings.at] as const);
 
-  return { ...reported, lastRun: Object.fromEntries([...kept, ...ranNow]) };
+  const lastSeen = Object.fromEntries([
+    ...Object.entries(reported.lastSeen ?? {}).filter(
+      ([check]) =>
+        findings.checkIDs.includes(check) &&
+        !findings.outcomes.some((outcome) => outcome.check === check),
+    ),
+    ...findings.outcomes
+      .filter((outcome) => outcome.kind !== 'ran')
+      .map((outcome) => [outcome.check, pickLastSeen(reported, outcome.check)] as const),
+  ]);
+
+  const { lastSeen: _, ...rest } = reported;
+
+  return {
+    ...rest,
+    lastRun: Object.fromEntries([...kept, ...ranNow]),
+    ...(Object.keys(lastSeen).length === 0 ? {} : { lastSeen }),
+  };
+}
+
+// A check that runs and can't look keeps the time it last could.
+function pickLastSeen(reported: Reported, check: string): string | null {
+  const held = reported.lastSeen === undefined ? undefined : findOwn(reported.lastSeen, check);
+
+  return held === undefined ? (findOwn(reported.lastRun, check) ?? null) : held;
 }

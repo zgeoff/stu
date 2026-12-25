@@ -16,17 +16,21 @@ fault it finds. You need Bun at `~/.bun/bin/bun`, a running atc daemon, the atc 
 2. Set `notify.session` to the atc id of stu's session. Find `notify`, `statePath` and the other
    top-level keys in the [config schema](../../libs/model/src/watch-config-schema.ts).
 3. Edit `checks`. Give each check a kind and its params. The kinds are `memory`, `disk`, `tcp`,
-   `http`, `session-dead`, `session-stuck`, `alerts-prometheus`, `alerts-axiom` and
-   `quota-anthropic`. `session-dead` takes no params. Find the params of each other kind in the
-   schema near the top of its `make-*-kind.ts` file in `adapters/`.
+   `http`, `session-dead`, `session-stuck`, `alerts-grafana`, `alerts-axiom` and `quota-anthropic`.
+   `session-dead` takes no params. Find the params of each other kind in the schema near the top of
+   its `make-*-kind.ts` file in `adapters/`.
 4. For a `disk` that can go missing, such as an external drive, write its mount point in `paths`, as
    `df` prints it, and set `mustBeMounted` to `true`. Give it a check of its own, because a check
    that finds one disk missing reads none of its other disks.
-5. For `alerts-prometheus`, set `grafanaURL`, the uid of Grafana's Prometheus datasource, and the
-   `op://` reference of a Grafana Viewer token.
-6. For `alerts-axiom`, set the `op://` reference of an Axiom token that can read the monitors and
+5. For Grafana, add one `alerts-grafana` check for each `watch`: `path`, `owner`, `agent-backstop`,
+   `agent`, `heartbeat` and `missed`. Set `grafanaURL` to Grafana's tailnet URL, and `token` to the
+   `op://` reference of the watcher's own Grafana Viewer token. Leave out `everyMin`, so each runs
+   every minute.
+6. For the atc gateway's public route, add an `http` check with the route's public URL and
+   `status: 200`, as the example's `public-gateway` check does.
+7. For `alerts-axiom`, set the `op://` reference of an Axiom token that can read the monitors and
    their datasets.
-7. For `quota-anthropic`, set the `op://` reference of each slot's token.
+8. For `quota-anthropic`, set the `op://` reference of each slot's token.
 
 Write each token as an `op://<vault_id>/<item_id>/<field>` reference, with the vault and item ids,
 because 1Password counts a lookup by name as three requests. The watcher reads each reference before
@@ -68,8 +72,8 @@ A config with a top-level `atc` block fails to load, and a check with `opService
    [Give the watcher the service account token](#give-the-watcher-the-service-account-token) says.
    Then delete `opServiceAccountToken` from the check.
 3. Rename each slot's `tokenRef` to `token`, and keep its `op://` reference.
-4. Store each raw `token` of `alerts-prometheus` and `alerts-axiom` in 1Password, and replace it
-   with the `op://` reference of the stored item, with the vault and item ids.
+4. Store each raw `token` of `alerts-axiom` in 1Password, and replace it with the `op://` reference
+   of the stored item, with the vault and item ids.
 5. Start one run, as step 2 of [Install the timer](#install-the-timer) says.
 
    Expect: `ExecMainStatus=0`, and stu gets no new message.

@@ -25,7 +25,7 @@ function makeSecretKind(
   kind: Kind,
   readSecret: (reference: string) => Promise<SecretAnswer>,
 ): Kind {
-  return async (params) => {
+  return async (params, context) => {
     const references = collectSecretReferences(params, []);
 
     const answers = await Promise.all(
@@ -38,19 +38,27 @@ function makeSecretKind(
     const masks = buildSecretMasks(answers, values);
 
     // A kind can quote any param, such as a slot id, so the value never reaches stu through it.
-    const faults = await Promise.try(kind, buildResolvedParams(params, values)).catch(
+    const result = await Promise.try(kind, buildResolvedParams(params, values), context).catch(
       (error: unknown) => {
         throw toMaskedError(error, masks);
       },
     );
 
-    return faults.map((fault) => {
+    if ('isBlind' in result) {
+      return result;
+    }
+
+    return result.map((fault) => {
       const key = toMaskedText(fault.key, masks);
 
       return match(fault)
         .returnType<Fault | UnseenFault>()
         .with({ isUnseen: true }, () => ({ key, isUnseen: true }))
-        .with({ line: P.string }, (visible) => ({ key, line: toMaskedText(visible.line, masks) }))
+        .with({ line: P.string }, (visible) => ({
+          ...visible,
+          key,
+          line: toMaskedText(visible.line, masks),
+        }))
         .exhaustive();
     });
   };

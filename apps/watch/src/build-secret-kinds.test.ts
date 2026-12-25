@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { makeStubKind } from '@stu/faults/test-utils/make-stub-kind';
+import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { buildStubSecrets } from '@stu/model/test-utils/build-stub-secrets';
 import { z } from 'zod';
 import { buildSecretKinds } from './build-secret-kinds.ts';
@@ -14,14 +15,17 @@ test('it gives the kind every op:// reference read, in a nested object and insid
 
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
 
-  await kinds['quota-anthropic']?.({
-    sevenPct: 85,
-    auth: { token: 'op://vault-test/item-a/credential' },
-    slots: [
-      { id: 'slot-a', token: 'op://vault-test/item-a/credential' },
-      { id: 'slot-b', token: 'op://vault-test/item-b/credential' },
-    ],
-  });
+  await kinds['quota-anthropic']?.(
+    {
+      sevenPct: 85,
+      auth: { token: 'op://vault-test/item-a/credential' },
+      slots: [
+        { id: 'slot-a', token: 'op://vault-test/item-a/credential' },
+        { id: 'slot-b', token: 'op://vault-test/item-b/credential' },
+      ],
+    },
+    buildMockKindContext(),
+  );
 
   expect(quota.mock.calls).toStrictEqual([
     [
@@ -33,6 +37,7 @@ test('it gives the kind every op:// reference read, in a nested object and insid
           { id: 'slot-b', token: 'test-secret-b' },
         ],
       },
+      buildMockKindContext(),
     ],
   ]);
 });
@@ -45,7 +50,10 @@ test('it masks a read value in the key of a fault the kind cannot see', async ()
     stub.secrets,
   );
 
-  const faults = await kinds['stuck']?.({ token: 'op://vault-test/item-a/credential' });
+  const faults = await kinds['stuck']?.(
+    { token: 'op://vault-test/item-a/credential' },
+    buildMockKindContext(),
+  );
 
   expect(faults).toStrictEqual([{ key: '[secret at token]', isUnseen: true }]);
 });
@@ -54,13 +62,16 @@ test('it reads a reference that two kinds share once', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/credential': 'test-secret-a' });
 
   const kinds = buildSecretKinds(
-    { 'alerts-prometheus': makeStubKind([[]]), 'alerts-axiom': makeStubKind([[]]) },
+    { 'alerts-grafana': makeStubKind([[]]), 'alerts-axiom': makeStubKind([[]]) },
     stub.secrets,
   );
 
   await Promise.all([
-    kinds['alerts-prometheus']?.({ token: 'op://vault-test/item-a/credential' }),
-    kinds['alerts-axiom']?.({ token: 'op://vault-test/item-a/credential' }),
+    kinds['alerts-grafana']?.(
+      { token: 'op://vault-test/item-a/credential' },
+      buildMockKindContext(),
+    ),
+    kinds['alerts-axiom']?.({ token: 'op://vault-test/item-a/credential' }, buildMockKindContext()),
   ]);
 
   expect(stub.reads).toStrictEqual(['op://vault-test/item-a/credential']);
@@ -71,17 +82,23 @@ test('it gives the kind params that hold no reference as they are, and reads not
   const stub = buildStubSecrets({});
   const kinds = buildSecretKinds({ tcp }, stub.secrets);
 
-  await kinds['tcp']?.({
-    host: 'tunnel-a.example',
-    port: 2222,
-    note: 'see op:// refs',
-    tags: [null],
-  });
+  await kinds['tcp']?.(
+    {
+      host: 'tunnel-a.example',
+      port: 2222,
+      note: 'see op:// refs',
+      tags: [null],
+    },
+    buildMockKindContext(),
+  );
 
   expect(stub.reads).toStrictEqual([]);
 
   expect(tcp.mock.calls).toStrictEqual([
-    [{ host: 'tunnel-a.example', port: 2222, note: 'see op:// refs', tags: [null] }],
+    [
+      { host: 'tunnel-a.example', port: 2222, note: 'see op:// refs', tags: [null] },
+      buildMockKindContext(),
+    ],
   ]);
 });
 
@@ -90,13 +107,16 @@ test('it throws naming the path of the first unread reference, never the referen
   const stub = buildStubSecrets({ 'op://vault-test/item-a/credential': 'test-secret-a' });
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
 
-  const run = kinds['quota-anthropic']?.({
-    slots: [
-      { id: 'slot-a', token: 'op://vault-test/item-a/credential' },
-      { id: 'slot-b', token: 'op://vault-test/item-missing-b/credential' },
-      { id: 'slot-c', token: 'op://vault-test/item-missing-c/credential' },
-    ],
-  });
+  const run = kinds['quota-anthropic']?.(
+    {
+      slots: [
+        { id: 'slot-a', token: 'op://vault-test/item-a/credential' },
+        { id: 'slot-b', token: 'op://vault-test/item-missing-b/credential' },
+        { id: 'slot-c', token: 'op://vault-test/item-missing-c/credential' },
+      ],
+    },
+    buildMockKindContext(),
+  );
 
   await expect(run).rejects.toThrowWithMessage(
     Error,
@@ -110,9 +130,12 @@ test('it runs no kind whose params hold an unread reference', async () => {
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
 
   await Promise.allSettled([
-    kinds['quota-anthropic']?.({
-      slots: [{ id: 'slot-a', token: 'op://vault-test/item-a/credential' }],
-    }),
+    kinds['quota-anthropic']?.(
+      {
+        slots: [{ id: 'slot-a', token: 'op://vault-test/item-a/credential' }],
+      },
+      buildMockKindContext(),
+    ),
   ]);
 
   expect(quota.mock.calls).toStrictEqual([]);
@@ -127,7 +150,10 @@ test('it masks a read value that a kind puts in a fault key or line', async () =
 
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
 
-  const faults = await kinds['quota-anthropic']?.({ slots: [{ id: 'op://vault-test/item-a/id' }] });
+  const faults = await kinds['quota-anthropic']?.(
+    { slots: [{ id: 'op://vault-test/item-a/id' }] },
+    buildMockKindContext(),
+  );
 
   expect(faults).toStrictEqual([
     { key: '[secret at slots.0.id]', line: 'Claude slot [secret at slots.0.id] is over its limit' },
@@ -149,9 +175,12 @@ test('it keeps the faults of two read values apart once it masks them', async ()
 
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
 
-  const faults = await kinds['quota-anthropic']?.({
-    slots: [{ id: 'op://vault-test/item-a/id' }, { id: 'op://vault-test/item-b/id' }],
-  });
+  const faults = await kinds['quota-anthropic']?.(
+    {
+      slots: [{ id: 'op://vault-test/item-a/id' }, { id: 'op://vault-test/item-b/id' }],
+    },
+    buildMockKindContext(),
+  );
 
   expect(faults).toStrictEqual([
     { key: '[secret at slots.0.id]', line: 'slot [secret at slots.0.id] is over' },
@@ -163,7 +192,11 @@ test('it masks a read value in the message a kind throws', async () => {
   const stub = buildStubSecrets({ 'op://vault-test/item-a/id': 'test-secret-id' });
   const quota = makeStubKind([new Error('slot test-secret-id: the messages API answered 401')]);
   const kinds = buildSecretKinds({ 'quota-anthropic': quota }, stub.secrets);
-  const run = kinds['quota-anthropic']?.({ slots: [{ id: 'op://vault-test/item-a/id' }] });
+
+  const run = kinds['quota-anthropic']?.(
+    { slots: [{ id: 'op://vault-test/item-a/id' }] },
+    buildMockKindContext(),
+  );
 
   await expect(run).rejects.toThrowWithMessage(
     Error,
@@ -177,7 +210,7 @@ test('it masks a read value that a kind throws as a bare string', async () => {
   const kinds = buildSecretKinds(
     {
       // a request aborted with a string reason throws the string itself, not an Error
-      'alerts-prometheus': async (params) => {
+      'alerts-grafana': async (params) => {
         const signal = AbortSignal.abort(`bad token ${String(params['token'])}`);
 
         await Promise.resolve();
@@ -190,7 +223,10 @@ test('it masks a read value that a kind throws as a bare string', async () => {
     stub.secrets,
   );
 
-  const run = kinds['alerts-prometheus']?.({ token: 'op://vault-test/item-a/token' });
+  const run = kinds['alerts-grafana']?.(
+    { token: 'op://vault-test/item-a/token' },
+    buildMockKindContext(),
+  );
 
   await expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
 });
@@ -211,7 +247,10 @@ test('it masks a read value in an unknown param a kind refuses, and keeps the zo
     stub.secrets,
   );
 
-  const run = kinds['tcp']?.({ host: 'op://vault-test/item-a/host', port: 2222, webTimeout: 1000 });
+  const run = kinds['tcp']?.(
+    { host: 'op://vault-test/item-a/host', port: 2222, webTimeout: 1000 },
+    buildMockKindContext(),
+  );
 
   await expect(run).rejects.toMatchObject({
     issues: [
@@ -237,7 +276,10 @@ test('it masks a read value that a kind throws before it returns a promise', asy
     stub.secrets,
   );
 
-  const run = kinds['alerts-axiom']?.({ token: 'op://vault-test/item-a/token' });
+  const run = kinds['alerts-axiom']?.(
+    { token: 'op://vault-test/item-a/token' },
+    buildMockKindContext(),
+  );
 
   await expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at token]');
 });
@@ -258,7 +300,10 @@ test('it masks a read value with a quote in an unknown param a kind refuses', as
     stub.secrets,
   );
 
-  const run = kinds['tcp']?.({ host: 'op://vault-test/item-a/host', 'we"bTimeout': 1000 });
+  const run = kinds['tcp']?.(
+    { host: 'op://vault-test/item-a/host', 'we"bTimeout': 1000 },
+    buildMockKindContext(),
+  );
 
   await expect(run).rejects.toMatchObject({
     issues: [{ message: 'Unrecognized key: "[secret at host]Timeout"' }],
@@ -269,7 +314,38 @@ test('it writes a param path that holds $$ into the mask as it is', async () => 
   const stub = buildStubSecrets({ 'op://vault-test/item-a/token': 'test-secret-token' });
   const axiom = makeStubKind([new Error('bad token test-secret-token')]);
   const kinds = buildSecretKinds({ 'alerts-axiom': axiom }, stub.secrets);
-  const run = kinds['alerts-axiom']?.({ $$: 'op://vault-test/item-a/token' });
+
+  const run = kinds['alerts-axiom']?.(
+    { $$: 'op://vault-test/item-a/token' },
+    buildMockKindContext(),
+  );
 
   await expect(run).rejects.toThrowWithMessage(Error, 'bad token [secret at $$]');
+});
+
+test('it keeps a notice a notice, with a read value masked in its line', async () => {
+  const stub = buildStubSecrets({ 'op://vault-test/item-a/credential': 'test-secret-a' });
+
+  const kinds = buildSecretKinds(
+    { missed: makeStubKind([[{ key: 'a', line: 'saw test-secret-a', isNotice: true }]]) },
+    stub.secrets,
+  );
+
+  const faults = await kinds['missed']?.(
+    { token: 'op://vault-test/item-a/credential' },
+    buildMockKindContext(),
+  );
+
+  expect(faults).toStrictEqual([{ key: 'a', line: 'saw [secret at token]', isNotice: true }]);
+});
+
+test('it hands on a blind run and the run buildMockKindContext() as they are', async () => {
+  const owner = makeStubKind([{ isBlind: true }]);
+  const kinds = buildSecretKinds({ owner }, buildStubSecrets({}).secrets);
+  const runContext = buildMockKindContext();
+
+  const result = await kinds['owner']?.({}, runContext);
+
+  expect(result).toStrictEqual({ isBlind: true });
+  expect(owner.mock.calls[0]?.[1]).toBe(runContext);
 });

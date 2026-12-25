@@ -3,10 +3,12 @@
 The watcher tells stu when something of the owner's breaks, and again when it recovers. stu gets one
 message when a fault opens and one when it clears, unless the watcher resends a message after atc
 has forgotten its key, as [Sending each change once](#sending-each-change-once) says, or sends one
-summary in their place, as [After a long silence](#after-a-long-silence) says. stu gets no message
-when nothing changed. The watcher remembers what stu has heard in one JSON file, the reported file,
-so a restart repeats no message that the watcher knows stu got. Each message that the systemd
-service sends reaches stu through atc as a message from a local program named `stu-watch`.
+summary in their place, as [After a long silence](#after-a-long-silence) says. A notice, such as an
+alert that fired and cleared between two runs, reaches stu once and never clears, as
+[Notices](#notices) says. stu gets no message when nothing changed. The watcher remembers what stu
+has heard in one JSON file, the reported file, so a restart repeats no message that the watcher
+knows stu got. Each message that the systemd service sends reaches stu through atc as a message from
+a local program named `stu-watch`.
 
 [The overview](./overview.md) shows where the watcher runs and what it talks to.
 
@@ -33,6 +35,16 @@ A send that the run skips or cuts stays owed for the next run.
 A kind that can look, but can't see one of its faults, marks that key as unseen. The fault stays
 open when it is open, and nothing opens when it isn't, so a gap in what a kind sees never reads as a
 recovery.
+
+A kind that can't look, while another check tells stu why, runs blind. A blind run keeps every fault
+of its check as it is, opens nothing, and opens no cannot-run fault, so one cause reaches stu once.
+The `alerts-grafana` checks run blind while the `heartbeat` check reports that Grafana's alert list
+can't be read.
+
+Each kind gets the time of the run and the time of its check's last run that returned faults. That
+second time skips runs that threw or ran blind, so a kind that reads what happened since, such as
+the `missed` check, never loses the time a source was down. The reported file holds it under
+`lastSeen` only for a check whose last run threw or ran blind.
 
 A check with `everyMin` runs when that many minutes have passed since its last run, less a few
 seconds of slack, so a timer that fires a little early still runs it. A last run later than now also
@@ -80,24 +92,38 @@ its source, so the engine opens the check's cannot-run fault and reports none of
 as recovered. The engine sends a thrown message to stu, so never put a token, a URL or a response
 body in a kind's thrown message.
 
-| Kind                | Reads                                                                 | Fault key                                                                         |
-| ------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `alerts-prometheus` | `ALERTS{alertstate="firing"}`, through Grafana's datasource proxy     | the alert's labels without `__name__` and `alertstate`, sorted, as `name="value"` |
-| `alerts-axiom`      | each monitor's recent runs, from Axiom's API                          | the monitor's id, and `<id>:unseen` when the kind can't see it                    |
-| `quota-anthropic`   | each Claude slot's unified rate-limit headers, from a 1-token request | the slot's id in the config                                                       |
+| Kind              | Reads                                                                  | Fault key                                                      |
+| ----------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `alerts-grafana`  | Grafana's alert list, or its alert state history, by the `watch` param | the alert's name and Grafana's fingerprint of its labels       |
+| `alerts-axiom`    | each monitor's recent runs, from Axiom's API                           | the monitor's id, and `<id>:unseen` when the kind can't see it |
+| `quota-anthropic` | each Claude slot's unified rate-limit headers, from a 1-token request  | the slot's id in the config                                    |
 
-`alerts-prometheus` drops what Alertmanager never sends on. It drops `Watchdog` and `InfoInhibitor`,
-which Alertmanager routes to its null receiver. `Watchdog` always fires while Prometheus evaluates
-its rules, so the kind throws on an answer without it, and no alert missing from that answer counts
-as a recovery. The kind needs a `Watchdog` alert in the rules of the Prometheus it reads. It also
-applies the chart's default inhibit rules, where a missing label equals a missing label:
+Each `alerts-grafana` check reads one part of what Grafana knows, which its `watch` param names. The
+[observability design in the cloud repo](https://github.com/zgeoff/cloud/blob/7f64d92c2ac825875e323da73bd075cda013a0fa/docs/design/observability-rework/alerting.md#the-stu-watcher)
+sets what each one reports. Each alert-list read leaves out silenced and inhibited alerts.
 
-- a `critical` alert silences a `warning` or `info` alert with the same `namespace` and `alertname`;
-- a `warning` alert silences an `info` alert with the same `namespace` and `alertname`;
-- a firing `InfoInhibitor` silences every `info` alert in its `namespace`.
+| `watch`          | Opens a fault when                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `path`           | an alert in the `alert-path` folder, other than `Heartbeat`, fires                                                                                                 |
+| `owner`          | an `acts="owner"` alert fires                                                                                                                                      |
+| `agent-backstop` | an `acts="agent"` alert has fired for over 6 hours                                                                                                                 |
+| `agent`          | an `acts="agent"` alert starts firing; a notice, and the notices of one run reach stu in one message                                                               |
+| `heartbeat`      | Grafana's alert list can't be read, under `grafana`, or it holds no firing `Heartbeat` alert, or that alert's `scrapedAt` is over 5 minutes old, under `heartbeat` |
+| `missed`         | Grafana's alert state history holds an `owner` or `alert-path` episode that began after the check last read it, and has cleared; a notice                          |
 
-These rules copy the observability stack's. When you change the stack's inhibit rules, make the same
-change here.
+A fault's line carries the alert's summary, what's wrong, the first step, when it clears, its labels
+and a link to its rule, so stu can act without opening Grafana. The checks other than `heartbeat`
+run blind while the alert list can't be read. `missed` runs blind while Grafana gives no answer or
+fails on its own side, and throws on any other failed read, such as a refused token.
+
+`missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
+change of an alert's state, tagged with the alert's labels. Its window starts at the check's last
+run that returned faults, or an hour back on its first run, and at most a week back. An episode that
+began before that run was firing at it, so the `owner` and `path` checks told stu of it then. An
+episode counts when it began up to 30 seconds before that run, because Grafana writes a change a few
+seconds after the evaluation it stamps. The read reaches 5 minutes further back, so an episode stays
+in sight for a few runs and stu hears of it once. The check reads at most 5,000 changes, and says so
+in a notice when it hits that limit.
 
 `alerts-axiom` counts a monitor as firing while its newest run left it `open`, and one open group is
 enough for a monitor that groups its results. The kind reads runs because Axiom's notifications
@@ -145,11 +171,20 @@ lost, and a recovery for an open stu never got would confuse it. Once atc takes 
 recovery follows. A fault that comes back after its recovery was sent opens again, with a new open
 time.
 
+## Notices
+
+A kind marks a fault as a notice when it reports something that happened, such as an alert that
+fired and cleared, and has nothing to recover from. The notices that one check opens in one run
+share one send key, so stu gets one `NOTICE` message that lists them. A notice stays in the reported
+file, silent, while its check keeps returning it, and leaves with no message once the check stops. A
+notice whose message atc hasn't taken stays owed, even after its check stops returning it.
+
 ## After a long silence
 
 When stu may have missed messages for an hour or more, a run sends one summary in place of every
 message owed. The summary lists each fault that is open now, and says that every other fault has
-cleared. A fault that came and went in the silence gets no message of its own.
+cleared. A fault that came and went in the silence gets no message of its own. The summary leaves
+out notices, which stay owed, and the run sends them once atc takes the summary.
 
 A silence starts at the first send that fails, and ends when atc takes a message. The reported file
 holds its start and the summary's send key, so the summary stays owed until atc takes it, even when

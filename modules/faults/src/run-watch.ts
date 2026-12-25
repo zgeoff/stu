@@ -1,5 +1,6 @@
 import type {
   CheckConfig,
+  KindContext,
   KindTable,
   Notifier,
   OwedMessage,
@@ -12,6 +13,7 @@ import { z } from 'zod';
 import { findOwn } from './find-own.ts';
 import { findLongSilence } from './run/find-long-silence.ts';
 import { formatFaultMessage } from './run/format-fault-message.ts';
+import { formatNoticeMessage } from './run/format-notice-message.ts';
 import { formatSummaryMessage } from './run/format-summary-message.ts';
 import { isDue } from './run/is-due.ts';
 import { pickChanges } from './run/pick-changes.ts';
@@ -78,7 +80,9 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
     isDue(check, findOwn(run.state.lastRun, check.id), run.at.epochMilliseconds),
   );
 
-  const outcomes = await Promise.all(due.map((check) => runCheck(check, run.kinds)));
+  const outcomes = await Promise.all(
+    due.map((check) => runCheck(check, run.kinds, buildKindContext(run, check.id))),
+  );
 
   const ledger: Ledger = { state: run.state, sent: 0, failures: [] };
 
@@ -97,26 +101,37 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
       await writeOwedMessage(run, ledger, SUMMARY);
     }
 
+    // The summary leaves out notices, which stay owed until stu has heard of each.
+    if (ledger.state.silence === undefined) {
+      for (const sendKey of collectOwedSendKeys(ledger.state)) {
+        await writeOwedMessage(run, ledger, buildFaultSend(ledger.state, sendKey));
+      }
+    }
+
     return ledger;
   }
 
-  for (const key of collectOwedKeys(run.state)) {
-    await writeOwedMessage(run, ledger, buildFaultSend(key));
+  for (const sendKey of collectOwedSendKeys(run.state)) {
+    await writeOwedMessage(run, ledger, buildFaultSend(ledger.state, sendKey));
   }
 
-  const stillOwed = collectOwedKeys(ledger.state);
+  const stillOwed = collectOwedSendKeys(ledger.state);
   const next = pickChanges(ledger.state, findings);
 
   await writeChanges(run, ledger, next);
 
-  for (const key of collectOwedKeys(next).filter((owed) => !stillOwed.includes(owed))) {
-    await writeOwedMessage(run, ledger, buildFaultSend(key));
+  for (const sendKey of collectOwedSendKeys(next).filter((owed) => !stillOwed.includes(owed))) {
+    await writeOwedMessage(run, ledger, buildFaultSend(ledger.state, sendKey));
   }
 
   return ledger;
 }
 
-async function runCheck(check: CheckConfig, kinds: KindTable): Promise<CheckOutcome> {
+async function runCheck(
+  check: CheckConfig,
+  kinds: KindTable,
+  context: KindContext,
+): Promise<CheckOutcome> {
   const { id, kind: kindName, everyMin: _, ...params } = check;
   const kind = findOwn(kinds, kindName);
 
@@ -125,9 +140,13 @@ async function runCheck(check: CheckConfig, kinds: KindTable): Promise<CheckOutc
   }
 
   try {
-    const faults = await kind(params);
+    const result = await kind(params, context);
 
-    return { kind: 'ran', check: id, faults };
+    if ('isBlind' in result) {
+      return { kind: 'blind', check: id };
+    }
+
+    return { kind: 'ran', check: id, faults: result };
   } catch (error) {
     return { kind: 'threw', check: id, reason: formatReason(error) };
   }
@@ -146,6 +165,17 @@ function toErrorText(error: unknown): string {
   }
 
   return error instanceof Error ? error.message : String(error);
+}
+
+function buildKindContext(run: WatchRun, checkID: string): KindContext {
+  const held = run.state.lastSeen === undefined ? undefined : findOwn(run.state.lastSeen, checkID);
+  const lastSeen = held === undefined ? findOwn(run.state.lastRun, checkID) : held;
+
+  return {
+    at: run.at,
+    lastSeenAt:
+      lastSeen === undefined || lastSeen === null ? null : Temporal.Instant.from(lastSeen),
+  };
 }
 
 function collectCheckIDs(run: WatchRun): string[] {
@@ -207,22 +237,46 @@ async function writeOwedMessage(
     .exhaustive();
 }
 
-function collectOwedKeys(reported: Reported): string[] {
-  return Object.entries(reported.faults)
-    .filter(([, fault]) => fault.owed !== null)
-    .map(([key]) => key);
+// Each send key once, in the order of the faults that owe it.
+function collectOwedSendKeys(reported: Reported): string[] {
+  return [
+    ...new Set(
+      Object.values(reported.faults).flatMap((fault) =>
+        fault.sendKey === null ? [] : [fault.sendKey],
+      ),
+    ),
+  ];
 }
 
-function buildFaultSend(key: string): OwedSend {
+// The faults that share a send key share its message, such as the notices a check opened in one
+// run. A rekey moves each of them to the same next key.
+function buildFaultSend(reported: Reported, sendKey: string): OwedSend {
+  const keys = Object.entries(reported.faults)
+    .filter(([, fault]) => fault.sendKey === sendKey)
+    .map(([key]) => key);
+
+  const [firstKey] = keys;
+
+  invariant(firstKey !== undefined, `no fault owes ${sendKey}`);
+
   return {
-    key,
-    buildMessage: (reported) => {
-      const fault = findOwn(reported.faults, key);
+    key: firstKey,
+    buildMessage: (current) => {
+      const faults = keys.map((key) => findOwn(current.faults, key));
+      const [first] = faults;
 
-      invariant(fault !== undefined && fault.sendKey !== null, `fault ${key} owes no send`);
+      invariant(first !== undefined && first.sendKey !== null, `fault ${firstKey} owes no send`);
 
-      return { text: formatFaultMessage(key, fault), idempotencyKey: fault.sendKey };
+      const text =
+        first.isNotice === true
+          ? formatNoticeMessage(
+              first.check,
+              faults.flatMap((fault) => (fault === undefined ? [] : [fault.line])),
+            )
+          : formatFaultMessage(firstKey, first);
+
+      return { text, idempotencyKey: first.sendKey };
     },
-    pickStep: (reported, outcome, triesLeft) => pickSendStep(reported, key, outcome, triesLeft),
+    pickStep: (current, outcome, triesLeft) => pickSendStep(current, keys, outcome, triesLeft),
   };
 }

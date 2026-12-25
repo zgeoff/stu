@@ -798,3 +798,156 @@ test('it sends the summary again under the next key when atc will never run its 
     idempotencyKey: `${String(first?.idempotencyKey)}:2`,
   });
 });
+
+test('it sends stu one NOTICE message for the notices a check opens in one run, and nothing while it keeps them', async () => {
+  const ctx = setupTest();
+  const first = { key: 'a', line: 'AgentThing started', isNotice: true as const };
+  const second = { key: 'b', line: 'OtherThing started', isNotice: true as const };
+
+  const kinds = {
+    agent: makeStubKind([
+      [first, second],
+      [first, second],
+    ]),
+  };
+
+  const checks = [{ id: 'agent', kind: 'agent' }];
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'NOTICE agent, 2 of them:\n- AgentThing started\n- OtherThing started',
+  ]);
+});
+
+test('it sends no recovery when a check stops returning a notice that stu has heard', async () => {
+  const ctx = setupTest();
+  const notice = { key: 'a', line: 'AgentThing started', isNotice: true as const };
+  const kinds = { agent: makeStubKind([[notice], []]) };
+  const checks = [{ id: 'agent', kind: 'agent' }];
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'NOTICE agent: AgentThing started',
+  ]);
+
+  expect(ctx.file.state.faults).toStrictEqual({});
+});
+
+test('it resends an unsent NOTICE under its key after the check stops returning it', async () => {
+  const ctx = setupTest();
+  const notice = { key: 'a', line: 'AgentThing started', isNotice: true as const };
+  const kinds = { agent: makeStubKind([[notice], []]) };
+  const checks = [{ id: 'agent', kind: 'agent' }];
+  const notifier = buildStubNotifier([{ kind: 'failed', reason: 'atc down' }, { kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, notifier);
+
+  const [failed, resent] = notifier.sent;
+
+  expect(resent).toStrictEqual(failed);
+  expect(ctx.file.state.faults).toStrictEqual({});
+});
+
+test('it moves every notice of a send to the next key when atc answers rekey', async () => {
+  const ctx = setupTest();
+
+  const kinds = {
+    agent: makeStubKind([
+      [
+        { key: 'a', line: 'AgentThing started', isNotice: true },
+        { key: 'b', line: 'OtherThing started', isNotice: true },
+      ],
+    ]),
+  };
+
+  const notifier = buildStubNotifier([
+    { kind: 'rekey', reason: 'outcome_unknown' },
+    { kind: 'sent' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', [{ id: 'agent', kind: 'agent' }], kinds, notifier);
+
+  const [first, second] = notifier.sent;
+
+  expect(second?.text).toBe(first?.text);
+  expect(second?.idempotencyKey).toBe(`${String(first?.idempotencyKey)}:2`);
+
+  expect(Object.values(ctx.file.state.faults).map((fault) => fault.owed)).toStrictEqual([
+    null,
+    null,
+  ]);
+});
+
+test('it keeps every fault of a blind check and opens no cannot-run fault', async () => {
+  const ctx = setupTest();
+  const fault = { key: 'OwnerThing', line: 'OwnerThing is firing' };
+  const kinds = { owner: makeStubKind([[fault], { isBlind: true }, []]) };
+  const checks = [{ id: 'owner', kind: 'owner' }];
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    'FAULT owner:OwnerThing: OwnerThing is firing',
+  ]);
+
+  await ctx.runAt('2026-11-17T08:02:00Z', checks, kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent).toHaveLength(2);
+});
+
+test('it gives a kind the time of the last run that returned its faults, past runs that threw or ran blind', async () => {
+  const ctx = setupTest();
+  const kind = makeStubKind([[], new Error('no answer'), { isBlind: true }, []]);
+  const checks = [{ id: 'missed', kind: 'missed' }];
+
+  for (const minute of ['00', '01', '02', '03']) {
+    await ctx.runAt(`2026-11-17T08:${minute}:00Z`, checks, { missed: kind }, ctx.notifier);
+  }
+
+  const seen = kind.mock.calls.map(([, context]) => context.lastSeenAt?.toString() ?? null);
+
+  expect(seen).toStrictEqual([
+    null,
+    '2026-11-17T08:00:00Z',
+    '2026-11-17T08:00:00Z',
+    '2026-11-17T08:00:00Z',
+  ]);
+
+  expect(ctx.file.state.lastSeen).toBeUndefined();
+});
+
+test('it gives null as the last seen time to a check whose every run threw', async () => {
+  const ctx = setupTest();
+  const kind = makeStubKind([new Error('no answer'), []]);
+  const checks = [{ id: 'missed', kind: 'missed' }];
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, { missed: kind }, ctx.notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, { missed: kind }, ctx.notifier);
+
+  expect(kind.mock.calls.map(([, context]) => context.lastSeenAt)).toStrictEqual([null, null]);
+});
+
+test('it leaves owed notices out of the summary after a long silence, and sends them once atc takes it', async () => {
+  const ctx = setupTest();
+  const notice = { key: 'a', line: 'OwnerThing fired and cleared', isNotice: true as const };
+  const kinds = { missed: makeStubKind([[notice], [notice]]) };
+  const checks = [{ id: 'missed', kind: 'missed' }];
+  const notifier = buildStubNotifier([{ kind: 'failed', reason: 'atc down' }, { kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.map((message) => message.text)).toStrictEqual([
+    'NOTICE missed: OwnerThing fired and cleared',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Nothing is broken now.',
+    'NOTICE missed: OwnerThing fired and cleared',
+  ]);
+
+  expect(ctx.file.state.faults['missed:a']?.owed).toBeNull();
+});

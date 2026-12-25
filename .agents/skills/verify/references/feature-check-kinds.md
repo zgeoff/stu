@@ -14,7 +14,7 @@ key that stays the same from run to run. The watcher runs each check when it's d
 - cannot-run: a check that throws, runs past its timeout or names a kind the watcher doesn't have
   opens a fault under its bare check id, and keeps its other faults open until a good run. Can't be
   driven: the `tcp` check that `run-watch` writes never throws.
-- the other kinds: `memory`, `disk`, `http`, `session-dead`, `session-stuck`, `alerts-prometheus`,
+- the other kinds: `memory`, `disk`, `http`, `session-dead`, `session-stuck`, `alerts-grafana`,
   `alerts-axiom` and `quota-anthropic`. Can't be driven: `run-watch` writes only a `tcp` check.
 
 ## How a user reaches it

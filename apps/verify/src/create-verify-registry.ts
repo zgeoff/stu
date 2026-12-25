@@ -3,6 +3,7 @@ import { REPORTED_SCHEMA } from '@stu/model';
 import { readReported } from '@stu/state-file';
 import { createWringer, local } from '@wringer/core';
 import type { LaunchPlan, Wringer } from '@wringer/core';
+import { systemClock } from '@zgeoff/std';
 import { z } from 'zod';
 import { checkDaemon } from './daemon/check-daemon.ts';
 import { INBOX_MESSAGE_SCHEMA, readInbox } from './inbox/read-inbox.ts';
@@ -22,13 +23,22 @@ export function createVerifyRegistry(): Wringer {
     .action({
       name: 'run-watch',
       summary:
-        "Run the watcher once, with one tcp check on the run's probe port, while that port is closed or open",
+        "Run the watcher once, with one tcp check on the run's probe port, while that port is closed or open, and two alerts-grafana checks on a stand-in Grafana whose owner alert is firing or clear, or which is down",
       effect: 'write',
       targets: ['local'],
-      input: z.strictObject({ port: z.enum(['closed', 'open']) }),
+      input: z.strictObject({
+        port: z.enum(['closed', 'open']),
+        grafana: z.enum(['firing', 'clear', 'down']).default('clear'),
+      }),
       data: z.strictObject({ stdout: z.string() }),
       timeoutMs: 60_000,
-      run: (input, ctx) => runWatch(ctx, { port: input.port, path: process.env['PATH'] ?? '' }),
+      run: (input, ctx) =>
+        runWatch(ctx, {
+          port: input.port,
+          grafana: input.grafana,
+          path: process.env['PATH'] ?? '',
+          clock: systemClock,
+        }),
     })
     .command({
       path: ['inbox'],

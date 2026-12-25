@@ -8,6 +8,9 @@ const FAULT_FIELDS = {
 
   // ISO time the fault opened; part of its idempotency keys
   since: z.iso.datetime(),
+
+  // present on a notice, which stu hears of once and never hears a recovery of
+  isNotice: z.literal(true).optional(),
 };
 
 // owed: the send this key still owes stu, with its idempotency key, stored before its first try.
@@ -26,6 +29,10 @@ export const REPORTED_SCHEMA = z.object({
 
   // check id → ISO time of its last run
   lastRun: z.record(z.string(), z.iso.datetime()),
+
+  // check id → ISO time of the check's last run that returned its faults, or null when none has.
+  // Present only for a check whose last run threw or ran blind; otherwise its last run gives it.
+  lastSeen: z.record(z.string(), z.iso.datetime().nullable()).optional(),
 
   // Present while atc takes no message, with the ISO time that began. The send key is the summary's,
   // and null until the silence is long enough to owe stu one.

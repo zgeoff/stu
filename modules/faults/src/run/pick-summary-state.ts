@@ -29,21 +29,26 @@ export function pickSummaryState(
   };
 }
 
-// The summary tells stu of each open fault, and that every other fault is gone.
+// The summary tells stu of each open fault, and that every other fault is gone. A notice keeps its
+// message owed, because the summary leaves notices out.
 function dropOwedMessages(reported: Reported): Reported {
   return Object.entries(reported.faults).reduce(
     (next, [key, fault]) =>
-      match(getFaultPhase(fault))
-        .with('opening', () => moveFault(next, key, { to: 'open' }))
-        .with('clearing', () => moveFault(next, key, { to: 'gone' }))
-        .with('open', 'gone', () => next)
-        .exhaustive(),
+      fault.isNotice === true
+        ? next
+        : match(getFaultPhase(fault))
+            .with('opening', () => moveFault(next, key, { to: 'open' }))
+            .with('clearing', () => moveFault(next, key, { to: 'gone' }))
+            .with('open', 'gone', () => next)
+            .exhaustive(),
     reported,
   );
 }
 
 function isAnyOwed(reported: Reported): boolean {
-  return Object.values(reported.faults).some((fault) => fault.owed !== null);
+  return Object.values(reported.faults).some(
+    (fault) => fault.owed !== null && fault.isNotice !== true,
+  );
 }
 
 // A fault keeps the line it opened with, which can be weeks old by now.

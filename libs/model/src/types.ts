@@ -7,6 +7,10 @@ export interface Fault {
 
   // one line for a person, sent as written
   readonly line: string;
+
+  // true: something that happened, such as an alert that fired and cleared. stu hears of it once,
+  // and hears nothing when the check stops returning it.
+  readonly isNotice?: true;
 }
 
 // A fault the check can't see now, so can't tell whether it is over. One that is open stays open, and
@@ -16,11 +20,28 @@ export interface UnseenFault {
   readonly isUnseen: true;
 }
 
+// The check can't look now, and another check tells stu why, such as a heartbeat check that reports
+// the source it reads as down. Every fault of the check stays as it is, and nothing opens.
+export interface BlindRun {
+  readonly isBlind: true;
+}
+
+export type KindResult = readonly (Fault | UnseenFault)[] | BlindRun;
+
+export interface KindContext {
+  // the time of the run
+  readonly at: Temporal.Instant;
+
+  // the time of the check's last run that returned its faults, or null before its first
+  readonly lastSeenAt: Temporal.Instant | null;
+}
+
 // A check kind: from its params to the faults it sees now, and the keys it can't see. It throws when
 // it cannot look at all.
 export type Kind = (
   params: Readonly<Record<string, unknown>>,
-) => Promise<readonly (Fault | UnseenFault)[]>;
+  context: KindContext,
+) => Promise<KindResult>;
 
 export type KindTable = Readonly<Record<string, Kind>>;
 

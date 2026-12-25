@@ -13,10 +13,16 @@ export type FaultMove =
       readonly check: string;
       readonly line: string;
       readonly since: string;
+
+      // the notices a check opens in one run share one send key, so stu gets one message
+      readonly isNotice?: true;
     }
   | { readonly to: 'open' }
   | { readonly to: 'clearing' }
   | { readonly to: 'gone' }
+
+  // an open notice leaves with no recovery
+  | { readonly to: 'dropped' }
 
   // the owed send stays owed under the next send key, because atc will never run the current one
   | { readonly to: 'rekeyed' };
@@ -34,13 +40,23 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
       ...reported,
       faults: {
         ...others,
-        [key]: {
-          check: opening.check,
-          line: opening.line,
-          since: opening.since,
-          owed: 'open' as const,
-          sendKey: buildSendKey(key, 'open', opening.since),
-        },
+        [key]:
+          opening.isNotice === true
+            ? {
+                check: opening.check,
+                line: opening.line,
+                since: opening.since,
+                isNotice: true as const,
+                owed: 'open' as const,
+                sendKey: buildSendKey(opening.check, 'notice', opening.since),
+              }
+            : {
+                check: opening.check,
+                line: opening.line,
+                since: opening.since,
+                owed: 'open' as const,
+                sendKey: buildSendKey(key, 'open', opening.since),
+              },
       },
     }))
     .with({ to: 'open' }, () => ({
@@ -66,6 +82,11 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
       };
     })
     .with({ to: 'gone' }, () => ({ ...reported, faults: others }))
+    .with({ to: 'dropped' }, () => {
+      invariant(requireHeld(held).isNotice === true, `fault ${key} owes stu its recovery`);
+
+      return { ...reported, faults: others };
+    })
     .with({ to: 'rekeyed' }, () => {
       const fault = requireHeld(held);
 
@@ -85,7 +106,7 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
 const FAULT_MOVES: Readonly<Record<FaultPhase, readonly FaultMove['to'][]>> = {
   gone: ['opening'],
   opening: ['open', 'rekeyed'],
-  open: ['clearing'],
+  open: ['clearing', 'dropped'],
   clearing: ['gone', 'rekeyed'],
 };
 

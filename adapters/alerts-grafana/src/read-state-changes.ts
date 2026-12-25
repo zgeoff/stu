@@ -1,0 +1,59 @@
+import { z } from 'zod';
+import { readGrafana } from './read-grafana.ts';
+import type { GrafanaRead, GrafanaSource, StateChange } from './types.ts';
+
+// Grafana's annotations backend keeps each alert state change as an annotation, tagged with the
+// alert instance's labels.
+const ANNOTATION = z.looseObject({
+  id: z.number(),
+  alertId: z.number(),
+  time: z.number(),
+  newState: z.string(),
+  prevState: z.string(),
+  tags: z.array(z.string()).nullable(),
+});
+
+const ANNOTATIONS = z.array(ANNOTATION);
+
+export interface StateWindow {
+  readonly fromMs: number;
+  readonly toMs: number;
+
+  // the most changes to read; Grafana keeps the newest
+  readonly limit: number;
+}
+
+// The state changes of every alert rule in the window.
+export async function readStateChanges(
+  source: GrafanaSource,
+  window: StateWindow,
+): Promise<GrafanaRead<StateChange[]>> {
+  const query = new URLSearchParams({
+    type: 'alert',
+    from: String(window.fromMs),
+    to: String(window.toMs),
+    limit: String(window.limit),
+  });
+
+  const read = await readGrafana(
+    source,
+    { path: '/api/annotations', query, what: 'the alert state history' },
+    ANNOTATIONS,
+  );
+
+  if (read.kind === 'unread') {
+    return read;
+  }
+
+  return {
+    kind: 'read',
+    value: read.value.map((annotation) => ({
+      id: annotation.id,
+      alertID: annotation.alertId,
+      timeMs: annotation.time,
+      previous: annotation.prevState,
+      current: annotation.newState,
+      tags: annotation.tags ?? [],
+    })),
+  };
+}

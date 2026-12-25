@@ -2,7 +2,10 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WringerError } from '@wringer/core';
 import type { DriveContext } from '@wringer/core';
+import type { Clock } from '@zgeoff/std';
 import { RUN_ENDPOINTS_SCHEMA } from '../run/run-endpoints-schema.ts';
+import { answerStandInGrafana } from './answer-stand-in-grafana.ts';
+import type { StandInGrafana } from './answer-stand-in-grafana.ts';
 import { buildWatchCommand } from './build-watch-command.ts';
 import { buildWatchConfig } from './build-watch-config.ts';
 
@@ -11,8 +14,12 @@ const WATCH_MAIN = join(import.meta.dir, '..', '..', '..', 'watch', 'src', 'main
 export interface WatchPass {
   readonly port: 'closed' | 'open';
 
+  // what the stand-in Grafana the alerts-grafana checks read holds for this pass
+  readonly grafana: StandInGrafana;
+
   // the PATH the watcher runs with, which finds `bun`
   readonly path: string;
+  readonly clock: Clock;
 }
 
 export async function runWatch(ctx: DriveContext, pass: WatchPass): Promise<{ stdout: string }> {
@@ -20,7 +27,21 @@ export async function runWatch(ctx: DriveContext, pass: WatchPass): Promise<{ st
   const probePort = Number(run.probePort);
   const configPath = join(run.root, 'stu-watch.config.json');
 
-  await writeFile(configPath, JSON.stringify(buildWatchConfig(run.session, probePort)));
+  const grafana = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (request) => answerStandInGrafana(pass.grafana, request, pass.clock.now()),
+  });
+
+  await writeFile(
+    configPath,
+    JSON.stringify(
+      buildWatchConfig(run.session, {
+        probePort,
+        grafanaPort: grafana.port ?? 0,
+      }),
+    ),
+  );
 
   const command = buildWatchCommand(run, {
     path: pass.path,
@@ -54,5 +75,7 @@ export async function runWatch(ctx: DriveContext, pass: WatchPass): Promise<{ st
     return { stdout: result.stdout.trim() };
   } finally {
     listener?.stop(true);
+
+    await grafana.stop(true);
   }
 }

@@ -40,10 +40,11 @@
         "@zgeoff/testing": "catalog:",
       },
     },
-    "adapters/alerts-prometheus": {
-      "name": "@stu/alerts-prometheus",
+    "adapters/alerts-grafana": {
+      "name": "@stu/alerts-grafana",
       "dependencies": {
         "@stu/model": "workspace:*",
+        "ts-pattern": "catalog:",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -145,7 +146,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@stu/alerts-axiom": "workspace:*",
-        "@stu/alerts-prometheus": "workspace:*",
+        "@stu/alerts-grafana": "workspace:*",
         "@stu/faults": "workspace:*",
         "@stu/host-linux": "workspace:*",
         "@stu/model": "workspace:*",
@@ -497,7 +498,7 @@
 
     "@stu/alerts-axiom": ["@stu/alerts-axiom@workspace:adapters/alerts-axiom"],
 
-    "@stu/alerts-prometheus": ["@stu/alerts-prometheus@workspace:adapters/alerts-prometheus"],
+    "@stu/alerts-grafana": ["@stu/alerts-grafana@workspace:adapters/alerts-grafana"],
 
     "@stu/faults": ["@stu/faults@workspace:modules/faults"],
 

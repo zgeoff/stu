@@ -1,0 +1,56 @@
+import { expect, test } from 'bun:test';
+import { pickHeartbeatFaults } from './pick-heartbeat-faults.ts';
+
+function setupTest() {
+  const atMs = Temporal.Instant.from('2026-11-17T08:00:00Z').epochMilliseconds;
+
+  return {
+    atMs,
+    buildHeartbeats: (scrapedAt: readonly string[]) =>
+      scrapedAt.map((time) => ({
+        labels: { alertname: 'Heartbeat', grafana_folder: 'alert-path' },
+        annotations: { scrapedAt: time },
+        fingerprint: 'hb00000000000000',
+        startsAt: '2026-11-01T00:00:00Z',
+      })),
+  };
+}
+
+// scrapedAt is in epoch seconds; the run is at 1794902400
+test.each<[string, string[], string[]]>([
+  ['a heartbeat scraped a minute ago', ['1794902340'], []],
+  ['a heartbeat scraped 5 minutes ago', ['1794902100'], []],
+  ['a heartbeat scraped 5 minutes and a second ago', ['1794902099'], ['heartbeat']],
+  ['no heartbeat', [], ['heartbeat']],
+  ['a heartbeat whose scrapedAt holds no time', ['<no value>'], ['heartbeat']],
+])('it gives the faults of %s', (_name, scrapedAt, keys) => {
+  const ctx = setupTest();
+
+  const faults = pickHeartbeatFaults(
+    { kind: 'read', value: ctx.buildHeartbeats(scrapedAt) },
+    ctx.atMs,
+  );
+
+  expect(faults.map((fault) => fault.key)).toStrictEqual(keys);
+});
+
+test('it reports an unread alert list under grafana, and marks the heartbeat unseen', () => {
+  const ctx = setupTest();
+
+  const faults = pickHeartbeatFaults(
+    {
+      kind: 'unread',
+      reason: 'grafana gave no answer for the alert list (TimeoutError)',
+      isDown: true,
+    },
+    ctx.atMs,
+  );
+
+  expect(faults).toStrictEqual([
+    {
+      key: 'grafana',
+      line: "Grafana's alert list can't be read: grafana gave no answer for the alert list (TimeoutError)",
+    },
+    { key: 'heartbeat', isUnseen: true },
+  ]);
+});
