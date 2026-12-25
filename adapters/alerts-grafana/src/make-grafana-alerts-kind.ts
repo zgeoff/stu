@@ -2,7 +2,7 @@ import type { Fault, FetchHTTP, Kind, KindContext, KindResult } from '@stu/model
 import { match } from 'ts-pattern';
 import { z } from 'zod';
 import { collectMissedEpisodes } from './collect-missed-episodes.ts';
-import { GRAFANA_DOWN_KEY } from './constants.ts';
+import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
 import { readAlertList } from './grafana/read-alert-list.ts';
 import { readStateChanges } from './grafana/read-state-changes.ts';
 import { pickAlertFaults } from './pick-alert-faults.ts';
@@ -70,6 +70,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
 
     const atMs = context.at.epochMilliseconds;
     const list = readRunAlertList(source, context.at.toString());
+    const downKey = formatGrafanaDownKey(source);
 
     const trustedFolders = new Set(grafana.trustedFolders);
 
@@ -78,7 +79,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
       .with('heartbeat', async () => {
         const read = await list;
 
-        return pickHeartbeatFaults(pickWatched(read, 'heartbeat'), atMs);
+        return pickHeartbeatFaults(pickWatched(read, 'heartbeat'), atMs, downKey);
       })
       .with('missed', () => readMissedFaults(source, context, { list, trustedFolders }))
       .with('path', 'owner', 'agent-backstop', 'agent', async (watch) => {
@@ -96,7 +97,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
               trustedFolders,
             }),
           )
-          .with({ kind: 'unread' }, (unread) => buildBlindRun(unread.reason))
+          .with({ kind: 'unread' }, (unread) => buildBlindRun(unread.reason, downKey))
           .exhaustive();
       })
       .exhaustive();
@@ -163,7 +164,9 @@ async function readMissedFaults(
 
   return match(read)
     .returnType<KindResult>()
-    .with({ kind: 'unread' }, (unread) => pickBlindOrThrow(unread.reason, list))
+    .with({ kind: 'unread' }, (unread) =>
+      pickBlindOrThrow(unread.reason, list, formatGrafanaDownKey(source)),
+    )
     .with({ kind: 'read' }, (history) => {
       const isCut = history.value.length >= MAX_CHANGES;
       const isClipped = lastSeenMs !== null && lastSeenMs < countFromMs;
@@ -179,19 +182,24 @@ async function readMissedFaults(
 
 // The missed check runs blind while the run's alert list can't be read either, because the heartbeat
 // check then tells stu why. Otherwise nothing else tells stu, so the check throws.
-function pickBlindOrThrow(reason: string, list: GrafanaRead<readonly GrafanaAlert[]>): KindResult {
+function pickBlindOrThrow(
+  reason: string,
+  list: GrafanaRead<readonly GrafanaAlert[]>,
+  downKey: string,
+): KindResult {
   return match(list)
     .returnType<KindResult>()
-    .with({ kind: 'unread' }, () => buildBlindRun(reason))
+    .with({ kind: 'unread' }, () => buildBlindRun(reason, downKey))
     .with({ kind: 'read' }, () => {
       throw new Error(reason);
     })
     .exhaustive();
 }
 
-// The heartbeat check reports a read of the alert list that fails under this key.
-function buildBlindRun(reason: string): KindResult {
-  return { isBlind: true, cause: { key: GRAFANA_DOWN_KEY, reason } };
+// The heartbeat check of the same Grafana and token reports a read of the alert list that fails
+// under this key.
+function buildBlindRun(reason: string, downKey: string): KindResult {
+  return { isBlind: true, cause: { key: downKey, reason } };
 }
 
 function buildCutNotice(sinceMs: number): Fault {

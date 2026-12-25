@@ -30,12 +30,13 @@ test.each<[string, string[], string[]]>([
   const faults = pickHeartbeatFaults(
     { kind: 'read', value: ctx.buildHeartbeats(scrapedAt) },
     ctx.atMs,
+    'grafana/test-source',
   );
 
   expect(faults.map((fault) => fault.key)).toStrictEqual(keys);
 });
 
-test('it reports an unread alert list under grafana, and marks the heartbeat unseen', () => {
+test("it reports an unread alert list under the source's down key, and marks the heartbeat unseen", () => {
   const ctx = setupTest();
 
   const faults = pickHeartbeatFaults(
@@ -44,11 +45,12 @@ test('it reports an unread alert list under grafana, and marks the heartbeat uns
       reason: 'Grafana gave no answer for the alert list (TimeoutError)',
     },
     ctx.atMs,
+    'grafana/test-source',
   );
 
   expect(faults).toStrictEqual([
     {
-      key: 'grafana',
+      key: 'grafana/test-source',
       line: "Grafana gave no answer for the alert list (TimeoutError), so no check can read Grafana's alerts",
     },
     { key: 'heartbeat', isUnseen: true },

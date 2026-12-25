@@ -42,9 +42,11 @@ The blind run names the fault key of its cause. The engine keeps a run blind onl
 check returns that key on the same run, or holds it open while not due. Otherwise the run opens its
 check's cannot-run fault with the cause, so a cause that no check reports still reaches stu.
 
-The `alerts-grafana` checks of one run share one read of Grafana's alert list, the `heartbeat`
-check's among them. When that read fails, each other check runs blind on the `heartbeat` check's
-`grafana` fault.
+The `alerts-grafana` checks of one run that read the same Grafana with the same token share one read
+of its alert list, the `heartbeat` check's among them. When that read fails, each other check runs
+blind on the `heartbeat` check's fault for that source, keyed `grafana/` and a hash of the URL and
+token. A check that reads another Grafana or uses another token has another key, so a heartbeat
+fault from one source never hides a failed read of another.
 
 Each kind gets the time of the run and the time of its check's last run that returned faults. That
 second time skips runs that threw or ran blind, so a kind that reads what happened since, such as
@@ -98,11 +100,11 @@ its source, so the engine opens the check's cannot-run fault and reports none of
 as recovered. The engine sends a thrown message to stu, so never put a token, a URL or a response
 body in a kind's thrown message.
 
-| Kind              | Reads                                                                  | Fault key                                                                                     |
-| ----------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `alerts-grafana`  | Grafana's alert list, or its alert state history, by the `watch` param | an alert's name and Grafana's fingerprint; `grafana` or `heartbeat` for the `heartbeat` check |
-| `alerts-axiom`    | each monitor's recent runs, from Axiom's API                           | the monitor's id, and `<id>:unseen` when the kind can't see it                                |
-| `quota-anthropic` | each Claude slot's unified rate-limit headers, from a 1-token request  | the slot's id in the config                                                                   |
+| Kind              | Reads                                                                  | Fault key                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `alerts-grafana`  | Grafana's alert list, or its alert state history, by the `watch` param | an alert's name and Grafana's fingerprint; `grafana/<source hash>` or `heartbeat` for the `heartbeat` check |
+| `alerts-axiom`    | each monitor's recent runs, from Axiom's API                           | the monitor's id, and `<id>:unseen` when the kind can't see it                                              |
+| `quota-anthropic` | each Claude slot's unified rate-limit headers, from a 1-token request  | the slot's id in the config                                                                                 |
 
 Each `alerts-grafana` check reads one part of what Grafana knows, which its `watch` param names, and
 the
@@ -121,17 +123,14 @@ sets what each part reports:
 
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
-`alert-path` episode that began after the check's last run that returned faults, less Grafana's
-write lag, and has cleared. An episode that began before that was either firing at an earlier run,
-or had cleared before one, which counted it. The live `owner` and `path` checks saw such an episode
-firing, unless it was silenced: the live checks leave out a silenced alert, and the state history
-doesn't record silences. So `missed` reports a silenced episode only when it began inside its
-window.
+`alert-path` episode that began inside its window and has cleared. The window starts before the
+check's last run that returned faults, by a margin for Grafana's write lag, so an episode that
+started and cleared just before that run still reaches stu. An episode that began before the window
+is left out, because an earlier run of the live checks or of `missed` had the chance to report it.
 
-An episode that began within the lag before that run can reach stu from the live checks and once
-more from `missed`. The lag lets an episode that started and cleared just before a run reach stu.
-Each episode's key holds its start, so `missed` sends it once, apart from a resend after atc forgets
-the key, as [Sending each change once](#sending-each-change-once) says.
+An episode that began inside that margin can reach stu from the live checks and once more from
+`missed`. Each episode's key holds its start, so `missed` sends it once, apart from a resend after
+atc forgets the key, as [Sending each change once](#sending-each-change-once) says.
 
 An alert that its rule keeps firing, which Grafana marks `Recovering`, has not cleared. When that
 run lies further back than the check reads, a notice tells stu which span it didn't read.

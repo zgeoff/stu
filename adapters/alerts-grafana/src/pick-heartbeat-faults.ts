@@ -1,18 +1,18 @@
 import type { Fault, UnseenFault } from '@stu/model';
 import { match } from 'ts-pattern';
-import { GRAFANA_DOWN_KEY } from './constants.ts';
 import type { GrafanaAlert, GrafanaRead } from './types.ts';
 
-// The heartbeat check reports what stops every other check reading Grafana, under `grafana`, and a
-// heartbeat that is missing or stale, under `heartbeat`.
+// The heartbeat check reports what stops every other check reading its Grafana, under the source's
+// down key, and a heartbeat that is missing or stale, under `heartbeat`.
 export function pickHeartbeatFaults(
   read: GrafanaRead<readonly GrafanaAlert[]>,
   atMs: number,
+  downKey: string,
 ): (Fault | UnseenFault)[] {
   return match(read)
     .returnType<(Fault | UnseenFault)[]>()
     .with({ kind: 'unread' }, (unread) => [
-      { key: GRAFANA_DOWN_KEY, line: `${unread.reason}, so no check can read Grafana's alerts` },
+      { key: downKey, line: `${unread.reason}, so no check can read Grafana's alerts` },
       { key: 'heartbeat', isUnseen: true },
     ])
     .with({ kind: 'read' }, (alerts) => pickHeartbeatAge(alerts.value, atMs))

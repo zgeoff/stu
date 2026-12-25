@@ -3,6 +3,7 @@ import { runWatch } from '@stu/faults';
 import { buildStubNotifier } from '@stu/faults/test-utils/build-stub-notifier';
 import type { CheckConfig, Reported } from '@stu/model';
 import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
+import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
 import { makeGrafanaAlertsKind } from './make-grafana-alerts-kind.ts';
 import { buildMockGrafanaAlert } from './test-utils/build-mock-grafana-alert.ts';
 import { startStubGrafana } from './test-utils/start-stub-grafana.ts';
@@ -28,6 +29,7 @@ function setupTest(
   return {
     stub,
     notifier,
+    downKey: formatGrafanaDownKey({ base: stub.url, token: 'glsa_test_token' }),
     heartbeat: buildMockGrafanaAlert({
       labels: { alertname: 'Heartbeat', grafana_folder: 'alert-path' },
       annotations: { summary: 'the alert path is alive', scrapedAt: '1794902400' },
@@ -158,7 +160,7 @@ test('it sends stu one message, from the heartbeat check, while Grafana is down'
 
   expect(ctx.texts()).toStrictEqual([
     expect.stringMatching(/^FAULT owner:DiskFull\/6f2c0a1b2c3d4e5f: /u),
-    "FAULT heartbeat:grafana: Grafana answered 503 for the alert list, so no check can read Grafana's alerts",
+    `FAULT heartbeat:${ctx.downKey}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
   ]);
 });
 
@@ -282,7 +284,7 @@ test('it reads the state history from 30 seconds before the last run that read G
   );
 
   // the missed check ran blind, and only the heartbeat check told stu
-  expect(ctx.texts().every((text) => text.includes('heartbeat:grafana'))).toBeTrue();
+  expect(ctx.texts().every((text) => text.includes(`heartbeat:${ctx.downKey}`))).toBeTrue();
 });
 
 test('it opens the cannot-run fault of the missed check when only the state history is down', async () => {
@@ -316,7 +318,7 @@ test('it sends stu one message, from the heartbeat check, when Grafana refuses t
   await ctx.runAt('2026-11-17T08:00:00Z');
 
   expect(ctx.texts()).toStrictEqual([
-    "FAULT heartbeat:grafana: Grafana answered 401 for the alert list, so no check can read Grafana's alerts",
+    `FAULT heartbeat:${ctx.downKey}: Grafana answered 401 for the alert list, so no check can read Grafana's alerts`,
   ]);
 });
 
@@ -341,7 +343,7 @@ test('it gives every check of a run the read the heartbeat check gets, so a flak
   expect([ctx.stub.requests.length, ctx.texts()]).toStrictEqual([
     1,
     [
-      "FAULT heartbeat:grafana: Grafana answered 503 for the alert list, so no check can read Grafana's alerts",
+      `FAULT heartbeat:${ctx.downKey}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
     ],
   ]);
 });
@@ -375,7 +377,7 @@ test('it keeps an owner fault open, and tells stu once, while Grafana answers wi
 
   expect(ctx.texts()).toStrictEqual([
     expect.stringMatching(/^FAULT owner:DiskFull\/6f2c0a1b2c3d4e5f: /u),
-    "FAULT heartbeat:grafana: Grafana's answer for the alert list can't be read, so no check can read Grafana's alerts",
+    `FAULT heartbeat:${ctx.downKey}: Grafana's answer for the alert list can't be read, so no check can read Grafana's alerts`,
   ]);
 
   expect(Object.keys(ctx.file.state.faults)).toContain('owner:DiskFull/6f2c0a1b2c3d4e5f');
@@ -473,5 +475,46 @@ test('it opens the cannot-run fault of an owner check whose Grafana is down whil
 
   expect(ctx.texts()).toStrictEqual([
     'FAULT owner: cannot run: Grafana answered 503 for the alert list',
+  ]);
+});
+
+test("it tells stu of an owner check's failed read of one Grafana while the heartbeat of another Grafana fails", async () => {
+  const sourceA = startStubGrafana({ outage: 'down' });
+  const sourceB = startStubGrafana({ outage: 'down' });
+  const notifier = buildStubNotifier([{ kind: 'sent' }]);
+
+  const checks: CheckConfig[] = [
+    {
+      id: 'heartbeat-a',
+      kind: 'alerts-grafana',
+      grafanaURL: sourceA.url,
+      token: 'glsa_test_token',
+      watch: 'heartbeat',
+    },
+    {
+      id: 'owner-b',
+      kind: 'alerts-grafana',
+      grafanaURL: sourceB.url,
+      token: 'glsa_test_token',
+      watch: 'owner',
+      trustedFolders: ['host'],
+    },
+  ];
+
+  await runWatch({
+    checks,
+    isEveryCheckListed: true,
+    kinds: { 'alerts-grafana': makeGrafanaAlertsKind({ fetch: (url, init) => fetch(url, init) }) },
+    state: { faults: {}, lastRun: {} },
+    at: Temporal.Instant.from('2026-11-17T08:00:00Z'),
+    notifier,
+    writeReported: () => Promise.resolve(),
+  });
+
+  const keyA = formatGrafanaDownKey({ base: sourceA.url, token: 'glsa_test_token' });
+
+  expect(notifier.sent.map((message) => message.text)).toIncludeSameMembers([
+    `FAULT heartbeat-a:${keyA}: Grafana answered 503 for the alert list, so no check can read Grafana's alerts`,
+    'FAULT owner-b: cannot run: Grafana answered 503 for the alert list',
   ]);
 });

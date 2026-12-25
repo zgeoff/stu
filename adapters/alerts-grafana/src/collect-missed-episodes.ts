@@ -3,9 +3,6 @@ import type { Fault } from '@stu/model';
 import { formatUntrustedLine } from './format-alert-line.ts';
 import type { StateChange } from './types.ts';
 
-// Each episode of a watched alert that began after `sinceMs` and has cleared: one that fired and
-// cleared while no run of the watcher could see it, such as while the PC slept. An earlier run of
-// the watcher read each one that began earlier, live or from the state history.
 export function collectMissedEpisodes(
   changes: readonly StateChange[],
   sinceMs: number,
