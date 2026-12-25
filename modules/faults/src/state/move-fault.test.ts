@@ -55,6 +55,7 @@ test.each<[FaultPhase, FaultMove['to'][], FaultMove['to']]>([
   ['clearing', ['opening', 'open', 'clearing'], 'open'],
   ['clearing', ['opening', 'open', 'clearing'], 'clearing'],
   ['clearing', ['opening', 'open', 'clearing'], 'dropped'],
+  ['open', ['opening', 'open'], 'dropped'],
 ])('it refuses to move a fault from %s (reached by %p) to %s', (from, steps, to) => {
   const key = 'tunnel:a:22';
 
@@ -145,7 +146,7 @@ test('it refuses to drop an open fault that owes stu its recovery', () => {
   });
 
   expect(() => moveFault(moveFault(opening, key, { to: 'open' }), key, { to: 'dropped' })).toThrow(
-    `fault ${key} owes stu its recovery`,
+    `fault ${key} cannot move from open to dropped`,
   );
 });
 
@@ -161,7 +162,7 @@ test('it refuses to clear an open notice, which owes stu no recovery', () => {
   });
 
   expect(() => moveFault(moveFault(opening, key, { to: 'open' }), key, { to: 'clearing' })).toThrow(
-    `notice ${key} owes stu no recovery`,
+    `fault ${key} cannot move from notice open to clearing`,
   );
 });
 

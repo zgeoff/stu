@@ -13,17 +13,9 @@ const ALERT = z.looseObject({
 
 const ALERT_LIST = z.array(ALERT);
 
-// The firing alerts that match every matcher, such as acts="owner", leaving out the silenced and the
-// inhibited.
-export function readAlertList(
-  source: GrafanaSource,
-  matchers: readonly string[],
-): Promise<GrafanaRead<GrafanaAlert[]>> {
+// Every firing alert, leaving out the silenced and the inhibited.
+export function readAlertList(source: GrafanaSource): Promise<GrafanaRead<GrafanaAlert[]>> {
   const query = new URLSearchParams({ active: 'true', silenced: 'false', inhibited: 'false' });
-
-  for (const matcher of matchers) {
-    query.append('filter', matcher);
-  }
 
   return readGrafana(
     source,

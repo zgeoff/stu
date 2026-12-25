@@ -37,6 +37,7 @@ test('it loads the committed example config, which names only placeholder hosts 
         grafanaURL: 'https://grafana.example.invalid',
         token: 'op://VAULT_ID/ITEM_ID_GRAFANA/credential',
         watch: 'path',
+        trustedFolders: ['cluster', 'host', 'services', 'security', 'alert-path'],
       },
       {
         id: 'owner',
@@ -44,6 +45,7 @@ test('it loads the committed example config, which names only placeholder hosts 
         grafanaURL: 'https://grafana.example.invalid',
         token: 'op://VAULT_ID/ITEM_ID_GRAFANA/credential',
         watch: 'owner',
+        trustedFolders: ['cluster', 'host', 'services', 'security', 'alert-path'],
       },
       {
         id: 'agent-backstop',
@@ -51,6 +53,7 @@ test('it loads the committed example config, which names only placeholder hosts 
         grafanaURL: 'https://grafana.example.invalid',
         token: 'op://VAULT_ID/ITEM_ID_GRAFANA/credential',
         watch: 'agent-backstop',
+        trustedFolders: ['cluster', 'host', 'services', 'security', 'alert-path'],
       },
       {
         id: 'agent',
@@ -58,6 +61,7 @@ test('it loads the committed example config, which names only placeholder hosts 
         grafanaURL: 'https://grafana.example.invalid',
         token: 'op://VAULT_ID/ITEM_ID_GRAFANA/credential',
         watch: 'agent',
+        trustedFolders: ['cluster', 'host', 'services', 'security', 'alert-path'],
       },
       {
         id: 'heartbeat',
@@ -72,6 +76,7 @@ test('it loads the committed example config, which names only placeholder hosts 
         grafanaURL: 'https://grafana.example.invalid',
         token: 'op://VAULT_ID/ITEM_ID_GRAFANA/credential',
         watch: 'missed',
+        trustedFolders: ['cluster', 'host', 'services', 'security', 'alert-path'],
       },
       {
         id: 'axiom',

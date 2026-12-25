@@ -162,9 +162,11 @@ function pickLastRun(reported: Reported, findings: RunFindings): Reported {
     ),
 
     // a check that runs and can't look keeps the time it last could
-    ...findings.outcomes
-      .filter((outcome) => outcome.kind !== 'ran')
-      .map((outcome) => [outcome.check, pickLastSeen(reported, outcome.check)] as const),
+    ...findings.outcomes.flatMap((outcome) => {
+      const held = outcome.kind === 'ran' ? findings.at : pickLastSeen(reported, outcome.check);
+
+      return held === null ? [] : [[outcome.check, held] as const];
+    }),
   ]);
 
   const { lastSeen: _, ...rest } = reported;

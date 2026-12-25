@@ -16,26 +16,49 @@ const GRAFANA_PARAMS = z.strictObject({
 
   // what the check reads, from the stu watcher's table in the observability design
   watch: z.enum(['path', 'owner', 'agent-backstop', 'agent', 'heartbeat', 'missed']),
+
+  // the Grafana folders whose alerts stu hears in full. Grafana sets an alert's folder, and only who
+  // may edit a folder can put a rule in it, so an alert from any other folder reaches stu with only
+  // its name and folder, and none of the text its rule's author wrote.
+  trustedFolders: z.array(z.string().min(1)).default([]),
 });
 
 export interface GrafanaAlertsPorts {
   readonly fetch: FetchHTTP;
 }
 
-// The matchers of the alert list each watch reads.
-const ALERT_MATCHERS = {
-  path: ['grafana_folder="alert-path"'],
-  owner: ['acts="owner"'],
-  'agent-backstop': ['acts="agent"'],
-  agent: ['acts="agent"'],
-  heartbeat: ['alertname="Heartbeat"', 'grafana_folder="alert-path"'],
-} as const;
-
 // Grafana hands an alert to its alert list a few seconds after the evaluation it stamps, so an alert
 // that started just before the last run may have been out of sight then.
 const WRITE_LAG_MS = 30_000;
+const BLIND: BlindRun = { isBlind: true };
 
 export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
+  const reads = new Map<string, Promise<GrafanaRead<GrafanaAlert[]>>>();
+
+  // The checks of one run share one read of each Grafana's alert list, so every check sees what the
+  // heartbeat check sees: a check runs blind only when the heartbeat check reports the same failure.
+  const readRunAlertList = (source: GrafanaSource, at: string) => {
+    const key = `${at}\n${source.base}\n${source.token}`;
+
+    for (const held of reads.keys()) {
+      if (!held.startsWith(`${at}\n`)) {
+        reads.delete(held);
+      }
+    }
+
+    const held = reads.get(key);
+
+    if (held !== undefined) {
+      return held;
+    }
+
+    const read = readAlertList(source);
+
+    reads.set(key, read);
+
+    return read;
+  };
+
   return async (params, context) => {
     const grafana = GRAFANA_PARAMS.parse(params);
 
@@ -46,22 +69,22 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
     };
 
     const atMs = context.at.epochMilliseconds;
+    const list = readRunAlertList(source, context.at.toString());
+
+    const trustedFolders = new Set(grafana.trustedFolders);
 
     const result = await match(grafana.watch)
       .returnType<Promise<KindResult>>()
       .with('heartbeat', async () => {
-        const read = await readAlertList(source, ALERT_MATCHERS.heartbeat);
+        const read = await list;
 
-        return pickHeartbeatFaults(read, atMs);
+        return pickHeartbeatFaults(pickWatched(read, 'heartbeat'), atMs);
       })
-      .with('missed', () => readMissedFaults(source, context))
+      .with('missed', () => readMissedFaults(source, context, { list, trustedFolders }))
       .with('path', 'owner', 'agent-backstop', 'agent', async (watch) => {
-        const [read, heartbeat] = await Promise.all([
-          readAlertList(source, ALERT_MATCHERS[watch]),
-          readAlertList(source, ALERT_MATCHERS.heartbeat),
-        ]);
+        const read = await list;
 
-        return match(read)
+        return match(pickWatched(read, watch))
           .returnType<KindResult>()
           .with({ kind: 'read' }, (alerts) =>
             pickAlertFaults(watch, alerts.value, {
@@ -70,15 +93,48 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
                 context.lastSeenAt === null
                   ? null
                   : context.lastSeenAt.epochMilliseconds - WRITE_LAG_MS,
+              trustedFolders,
             }),
           )
-          .with({ kind: 'unread' }, (unread) => pickBlindOrThrow(unread.reason, heartbeat))
+          .with({ kind: 'unread' }, () => BLIND)
           .exhaustive();
       })
       .exhaustive();
 
     return result;
   };
+}
+
+// The labels of the alerts each watch reads.
+const WATCH_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  path: { grafana_folder: 'alert-path' },
+  owner: { acts: 'owner' },
+  'agent-backstop': { acts: 'agent' },
+  agent: { acts: 'agent' },
+  heartbeat: { alertname: 'Heartbeat', grafana_folder: 'alert-path' },
+};
+
+function pickWatched(
+  read: GrafanaRead<GrafanaAlert[]>,
+  watch: string,
+): GrafanaRead<GrafanaAlert[]> {
+  const labels = Object.entries(WATCH_LABELS[watch] ?? {});
+
+  return match(read)
+    .returnType<GrafanaRead<GrafanaAlert[]>>()
+    .with({ kind: 'read' }, (alerts) => ({
+      kind: 'read',
+      value: alerts.value.filter((alert) =>
+        labels.every(([name, value]) => alert.labels[name] === value),
+      ),
+    }))
+    .with({ kind: 'unread' }, (unread) => unread)
+    .exhaustive();
+}
+
+interface MissedReads {
+  readonly list: Promise<GrafanaRead<GrafanaAlert[]>>;
+  readonly trustedFolders: ReadonlySet<string>;
 }
 
 // A first run reads this far back.
@@ -88,7 +144,11 @@ const FIRST_LOOK_BACK_MS = 60 * 60_000;
 const MAX_LOOK_BACK_MS = 7 * 24 * 60 * 60_000;
 const MAX_CHANGES = 5000;
 
-async function readMissedFaults(source: GrafanaSource, context: KindContext): Promise<KindResult> {
+async function readMissedFaults(
+  source: GrafanaSource,
+  context: KindContext,
+  reads: MissedReads,
+): Promise<KindResult> {
   const atMs = context.at.epochMilliseconds;
   const lastSeenMs = context.lastSeenAt?.epochMilliseconds ?? null;
   const sinceMs = Math.max(lastSeenMs ?? atMs - FIRST_LOOK_BACK_MS, atMs - MAX_LOOK_BACK_MS);
@@ -96,20 +156,20 @@ async function readMissedFaults(source: GrafanaSource, context: KindContext): Pr
   // An episode counts when it began after this, the last read less Grafana's lag.
   const countFromMs = sinceMs - WRITE_LAG_MS;
 
-  const [read, heartbeat] = await Promise.all([
+  const [read, list] = await Promise.all([
     readStateChanges(source, { fromMs: countFromMs, toMs: atMs, limit: MAX_CHANGES }),
-    readAlertList(source, ALERT_MATCHERS.heartbeat),
+    reads.list,
   ]);
 
   return match(read)
     .returnType<KindResult>()
-    .with({ kind: 'unread' }, (unread) => pickBlindOrThrow(unread.reason, heartbeat))
+    .with({ kind: 'unread' }, (unread) => pickBlindOrThrow(unread.reason, list))
     .with({ kind: 'read' }, (history) => {
       const isCut = history.value.length >= MAX_CHANGES;
       const isClipped = lastSeenMs !== null && lastSeenMs < countFromMs;
 
       return [
-        ...collectMissedEpisodes(history.value, countFromMs),
+        ...collectMissedEpisodes(history.value, countFromMs, reads.trustedFolders),
         ...(isCut ? [buildCutNotice(countFromMs)] : []),
         ...(isClipped ? [buildClipNotice(lastSeenMs, countFromMs)] : []),
       ];
@@ -117,15 +177,10 @@ async function readMissedFaults(source: GrafanaSource, context: KindContext): Pr
     .exhaustive();
 }
 
-const BLIND: BlindRun = { isBlind: true };
-
-// A check that can't read Grafana runs blind while the heartbeat check can't read it either, because
-// the heartbeat check then tells stu why. Otherwise nothing else tells stu, so the check throws.
-function pickBlindOrThrow(
-  reason: string,
-  heartbeat: GrafanaRead<readonly GrafanaAlert[]>,
-): KindResult {
-  return match(heartbeat)
+// The missed check runs blind while the run's alert list can't be read either, because the heartbeat
+// check then tells stu why. Otherwise nothing else tells stu, so the check throws.
+function pickBlindOrThrow(reason: string, list: GrafanaRead<readonly GrafanaAlert[]>): KindResult {
+  return match(list)
     .returnType<KindResult>()
     .with({ kind: 'unread' }, () => BLIND)
     .with({ kind: 'read' }, () => {

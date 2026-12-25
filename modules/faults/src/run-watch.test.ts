@@ -186,6 +186,7 @@ test('it sends nothing and saves only lastRun on a run where nothing changed', a
   expect(ctx.file.state).toStrictEqual({
     faults: before.faults,
     lastRun: { 'disk-main': '2026-11-17T08:01:00.000Z' },
+    lastSeen: { 'disk-main': '2026-11-17T08:01:00.000Z' },
   });
 });
 
@@ -399,6 +400,7 @@ test('it runs a check with everyMin 15 again when its last run is later than now
   expect(ctx.file.state).toStrictEqual({
     faults: {},
     lastRun: { 'disk-main': '2026-11-17T08:01:00.000Z' },
+    lastSeen: { 'disk-main': '2026-11-17T08:01:00.000Z' },
   });
 });
 
@@ -447,6 +449,7 @@ test('it sends one recovery for each fault stu holds open for a check dropped fr
   expect(ctx.file.state).toStrictEqual({
     faults: {},
     lastRun: { tunnel: '2026-11-17T08:01:00.000Z' },
+    lastSeen: { tunnel: '2026-11-17T08:01:00.000Z' },
   });
 });
 
@@ -606,6 +609,7 @@ test('it says that nothing is broken when every fault of a long silence came and
   expect(ctx.file.state).toStrictEqual({
     faults: {},
     lastRun: { tunnel: '2026-11-17T10:01:00.000Z' },
+    lastSeen: { tunnel: '2026-11-17T10:01:00.000Z' },
   });
 });
 
@@ -934,6 +938,32 @@ test('it splits the notices a check opens in one run into messages of at most 50
   expect(new Set(notifier.sent.map((message) => message.idempotencyKey)).size).toBe(2);
 });
 
+test.each([
+  [
+    'a notice',
+    { key: 'big', line: 'x'.repeat(2_000_000), isNotice: true as const },
+    'NOTICE missed: ',
+  ],
+  ['a fault', { key: 'big', line: 'x'.repeat(2_000_000) }, 'FAULT missed:big: '],
+])(
+  "it cuts a line over atc's request limit in %s to a size atc takes",
+  async (_name, fault, start) => {
+    const ctx = setupTest();
+    const kinds = { missed: makeStubKind([[fault]]) };
+
+    await ctx.runAt(
+      '2026-11-17T08:00:00Z',
+      [{ id: 'missed', kind: 'missed' }],
+      kinds,
+      ctx.notifier,
+    );
+
+    expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+      `${start}${'x'.repeat(4000)} [cut]`,
+    ]);
+  },
+);
+
 test('it keeps every fault of a blind check and opens no cannot-run fault', async () => {
   const ctx = setupTest();
   const fault = { key: 'OwnerThing', line: 'OwnerThing is firing' };
@@ -970,7 +1000,7 @@ test('it gives a kind the time of the last run that returned its faults, past ru
     '2026-11-17T08:00:00Z',
   ]);
 
-  expect(ctx.file.state.lastSeen).toBeUndefined();
+  expect(ctx.file.state.lastSeen).toStrictEqual({ missed: '2026-11-17T08:03:00.000Z' });
 });
 
 test('it gives null as the last seen time to a check whose every run threw', async () => {

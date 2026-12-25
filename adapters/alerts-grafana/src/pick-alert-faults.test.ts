@@ -20,6 +20,7 @@ function setupTest() {
         atMs: Temporal.Instant.from('2026-11-17T08:00:00Z').epochMilliseconds,
         startedAfterMs:
           startedAfter === null ? null : Temporal.Instant.from(startedAfter).epochMilliseconds,
+        trustedFolders: new Set(),
       }),
   };
 }

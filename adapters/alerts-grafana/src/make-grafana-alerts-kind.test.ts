@@ -22,6 +22,7 @@ function setupTest(
     grafanaURL: `${stub.url}/`,
     token: 'glsa_test_token',
     watch,
+    trustedFolders: ['host', 'services', 'alert-path'],
   }));
 
   return {
@@ -58,7 +59,7 @@ function setupTest(
       startsAt = '2026-11-17T07:59:30.000Z',
     ) =>
       buildMockGrafanaAlert({
-        labels: { alertname, acts: 'agent', repo: 'zgeoff/cloud' },
+        labels: { alertname, acts: 'agent', grafana_folder: 'services', repo: 'zgeoff/cloud' },
         annotations: { summary: `${alertname} summary` },
         fingerprint,
         startsAt,
@@ -130,26 +131,17 @@ test('it sends stu one message when an alert-path alert opens and one when it cl
   expect(ctx.texts()[0]).toContain('BoxxyDown has fired since');
 });
 
-test('it reads each watch from the alert list with its own matchers, leaving out silenced and inhibited alerts', async () => {
+test('it reads the alert list once a run for every check, leaving out silenced and inhibited alerts', async () => {
   const ctx = setupTest(['path', 'owner', 'agent', 'heartbeat']);
 
   ctx.stub.grafana.alerts = [ctx.heartbeat];
 
   await ctx.runAt('2026-11-17T08:00:00Z');
+  await ctx.runAt('2026-11-17T08:01:00Z');
 
-  const base =
-    '/api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false&filter=';
+  const list = '/api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false';
 
-  // each check reads the heartbeat's list beside its own, so it can tell stu what the heartbeat
-  // check can't
-  expect(new Set(ctx.stub.requests)).toStrictEqual(
-    new Set([
-      `${base}grafana_folder%3D%22alert-path%22`,
-      `${base}acts%3D%22owner%22`,
-      `${base}acts%3D%22agent%22`,
-      `${base}alertname%3D%22Heartbeat%22&filter=grafana_folder%3D%22alert-path%22`,
-    ]),
-  );
+  expect(ctx.stub.requests).toStrictEqual([list, list]);
 });
 
 test('it sends stu one message, from the heartbeat check, while Grafana is down', async () => {
@@ -218,7 +210,12 @@ test('it tells stu of an agent alert once it has fired for over 6 hours', async 
 
   ctx.stub.grafana.alerts = [
     buildMockGrafanaAlert({
-      labels: { alertname: 'CronJobStale', acts: 'agent', repo: 'zgeoff/cloud' },
+      labels: {
+        alertname: 'CronJobStale',
+        acts: 'agent',
+        grafana_folder: 'services',
+        repo: 'zgeoff/cloud',
+      },
       startsAt: '2026-11-17T02:00:00.000Z',
     }),
   ];
@@ -320,21 +317,45 @@ test('it sends stu one message, from the heartbeat check, when Grafana refuses t
   ]);
 });
 
-test('it opens the cannot-run fault of an alert check whose read fails while the heartbeat reads', async () => {
+test('it gives every check of a run the read the heartbeat check gets, so a flaky Grafana reaches stu', async () => {
   const ctx = setupTest(['owner', 'heartbeat']);
   const answer = ctx.stub.answer;
+  let isFirst = true;
 
-  ctx.stub.grafana.alerts = [ctx.heartbeat];
+  ctx.stub.grafana.alerts = [ctx.heartbeat, buildMockGrafanaAlert()];
 
-  ctx.stub.answer = (request) =>
-    new URL(request.url).searchParams.getAll('filter').includes('acts="owner"')
-      ? new Response('no healthy upstream', { status: 503 })
-      : answer(request);
+  // Grafana fails the first request of the run, and answers every later one
+  ctx.stub.answer = (request) => {
+    const isFailed = isFirst;
+
+    isFirst = false;
+
+    return isFailed ? new Response('no healthy upstream', { status: 503 }) : answer(request);
+  };
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect([ctx.stub.requests.length, ctx.texts()]).toStrictEqual([
+    1,
+    [
+      "FAULT heartbeat:grafana: Grafana answered 503 for the alert list, so no check can read Grafana's alerts",
+    ],
+  ]);
+});
+
+test("it leaves the rule's text out of an owner alert from a folder the check doesn't trust", async () => {
+  const ctx = setupTest(['owner']);
+
+  ctx.stub.grafana.alerts = [
+    buildMockGrafanaAlert({
+      labels: { alertname: 'DiskFull', acts: 'owner', grafana_folder: 'scratch' },
+    }),
+  ];
 
   await ctx.runAt('2026-11-17T08:00:00Z');
 
   expect(ctx.texts()).toStrictEqual([
-    'FAULT owner: cannot run: Grafana answered 503 for the alert list',
+    'FAULT owner:DiskFull/6f2c0a1b2c3d4e5f: DiskFull has fired since 2026-11-17T07:50:00.000Z, in the Grafana folder "scratch", which stu-watch doesn\'t trust, so this line leaves out the rule\'s text; read the alert in Grafana',
   ]);
 });
 
@@ -436,7 +457,6 @@ test('it sends the token to Grafana as a bearer token', async () => {
   );
 
   expect(requests.map((headers) => headers.get('authorization'))).toStrictEqual([
-    'Bearer glsa_test_token',
     'Bearer glsa_test_token',
   ]);
 });

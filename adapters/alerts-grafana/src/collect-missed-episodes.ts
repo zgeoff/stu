@@ -1,11 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { Fault } from '@stu/model';
+import { formatUntrustedLine } from './format-alert-line.ts';
 import type { StateChange } from './types.ts';
 
 // Each episode of a watched alert that began after `sinceMs` and has cleared: one that fired and
-// cleared while no run of the watcher could see it, such as while the PC slept. One that began
-// earlier was firing at a run, which told stu of it then.
-export function collectMissedEpisodes(changes: readonly StateChange[], sinceMs: number): Fault[] {
+// cleared while no run of the watcher could see it, such as while the PC slept. An earlier run of
+// the watcher read each one that began earlier, live or from the state history.
+export function collectMissedEpisodes(
+  changes: readonly StateChange[],
+  sinceMs: number,
+  trustedFolders: ReadonlySet<string>,
+): Fault[] {
   const instances = Map.groupBy(changes, (change) => `${change.alertID}\n${toSortedTags(change)}`);
 
   return [...instances].flatMap(([instance, instanceChanges]) => {
@@ -22,7 +27,9 @@ export function collectMissedEpisodes(changes: readonly StateChange[], sinceMs: 
     const labels = parseTags(first.tags);
     const instanceID = createHash('sha256').update(instance).digest('hex').slice(0, 16);
 
-    return isWatched(labels) ? collectEpisodes(ordered, { labels, instanceID }, sinceMs) : [];
+    return isWatched(labels)
+      ? collectEpisodes(ordered, { labels, instanceID, trustedFolders }, sinceMs)
+      : [];
   });
 }
 
@@ -56,6 +63,7 @@ interface AlertInstance {
 
   // stable for the rule and its labels, so the episode's key is the same on every run
   readonly instanceID: string;
+  readonly trustedFolders: ReadonlySet<string>;
 }
 
 function collectEpisodes(
@@ -90,6 +98,8 @@ function isFiring(state: string): boolean {
 function buildEpisodeNotice(instance: AlertInstance, startMs: number, endMs: number): Fault {
   const name = instance.labels.get('alertname') ?? 'an alert with no alertname';
   const start = formatTime(startMs);
+  const folder = instance.labels.get('grafana_folder') ?? '';
+  const lead = `${name} fired from ${start} to ${formatTime(endMs)}, between two runs of stu-watch, and has cleared`;
 
   const shown = [...instance.labels]
     .filter(([label]) => label !== 'alertname')
@@ -97,7 +107,9 @@ function buildEpisodeNotice(instance: AlertInstance, startMs: number, endMs: num
 
   return {
     key: `${name}/${instance.instanceID}/${start}`,
-    line: `${name} fired from ${start} to ${formatTime(endMs)}, between two runs of stu-watch, and has cleared${shown.length === 0 ? '' : ` · Labels: ${shown.join(',')}`}`,
+    line: instance.trustedFolders.has(folder)
+      ? `${lead}${shown.length === 0 ? '' : ` · Labels: ${shown.join(',')}`}`
+      : formatUntrustedLine(folder, lead),
     isNotice: true,
   };
 }

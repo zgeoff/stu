@@ -31,7 +31,7 @@ export type FaultMove =
 
 export function moveFault(reported: Reported, key: string, move: FaultMove): Reported {
   const held = findOwn(reported.faults, key);
-  const from = getFaultPhase(held);
+  const from = getMovePhase(held);
 
   invariant(canMoveFault(from, move.to), `fault ${key} cannot move from ${from} to ${move.to}`);
 
@@ -71,8 +71,6 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
     .with({ to: 'clearing' }, () => {
       const fault = requireHeld(held);
 
-      invariant(fault.isNotice !== true, `notice ${key} owes stu no recovery`);
-
       return {
         ...reported,
         faults: {
@@ -86,11 +84,7 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
       };
     })
     .with({ to: 'gone' }, () => ({ ...reported, faults: others }))
-    .with({ to: 'dropped' }, () => {
-      invariant(requireHeld(held).isNotice === true, `fault ${key} owes stu its recovery`);
-
-      return { ...reported, faults: others };
-    })
+    .with({ to: 'dropped' }, () => ({ ...reported, faults: others }))
     .with({ to: 'rekeyed' }, () => {
       const fault = requireHeld(held);
 
@@ -107,14 +101,32 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
     .exhaustive();
 }
 
-const FAULT_MOVES: Readonly<Record<FaultPhase, readonly FaultMove['to'][]>> = {
+// A notice has phases of its own, because it owes stu one message and never a recovery: an open
+// notice can only be dropped, and an open fault can only be cleared.
+type MovePhase = FaultPhase | 'notice opening' | 'notice open';
+
+function getMovePhase(fault: ReportedFault | undefined): MovePhase {
+  const phase = getFaultPhase(fault);
+
+  return fault?.isNotice === true
+    ? match(phase)
+        .with('opening', () => 'notice opening' as const)
+        .with('open', () => 'notice open' as const)
+        .with('clearing', 'gone', () => phase)
+        .exhaustive()
+    : phase;
+}
+
+const FAULT_MOVES: Readonly<Record<MovePhase, readonly FaultMove['to'][]>> = {
   gone: ['opening'],
   opening: ['open', 'rekeyed'],
-  open: ['clearing', 'dropped'],
+  open: ['clearing'],
   clearing: ['gone', 'rekeyed'],
+  'notice opening': ['open', 'rekeyed'],
+  'notice open': ['dropped'],
 };
 
-function canMoveFault(from: FaultPhase, to: FaultMove['to']): boolean {
+function canMoveFault(from: MovePhase, to: FaultMove['to']): boolean {
   return FAULT_MOVES[from].includes(to);
 }
 

@@ -14,6 +14,7 @@ test('it builds a config with a tcp check on the probe port and alerts-grafana c
         grafanaURL: 'http://127.0.0.1:40124',
         token: 'verify-grafana-token',
         watch: 'owner',
+        trustedFolders: ['services', 'alert-path'],
       },
       {
         id: 'verify-grafana-heartbeat',
@@ -21,6 +22,7 @@ test('it builds a config with a tcp check on the probe port and alerts-grafana c
         grafanaURL: 'http://127.0.0.1:40124',
         token: 'verify-grafana-token',
         watch: 'heartbeat',
+        trustedFolders: ['services', 'alert-path'],
       },
     ],
   });

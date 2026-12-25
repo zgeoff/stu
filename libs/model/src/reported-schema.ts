@@ -30,8 +30,8 @@ export const REPORTED_SCHEMA = z.object({
   // check id → ISO time of its last run
   lastRun: z.record(z.string(), z.iso.datetime()),
 
-  // check id → ISO time of the check's last run that returned its faults, or null when none has.
-  // Present only for a check whose last run threw or ran blind; otherwise its last run gives it.
+  // check id → ISO time of the check's last run that returned its faults. A check with no such run
+  // has no entry, or null.
   lastSeen: z.record(z.string(), z.iso.datetime().nullable()).optional(),
 
   // Present while atc takes no message, with the ISO time that began. The send key is the summary's,

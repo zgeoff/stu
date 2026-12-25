@@ -24,8 +24,10 @@ fault it finds. You need Bun at `~/.bun/bin/bun`, a running atc daemon, the atc 
    that finds one disk missing reads none of its other disks.
 5. For Grafana, add one `alerts-grafana` check for each `watch`: `path`, `owner`, `agent-backstop`,
    `agent`, `heartbeat` and `missed`. Set `grafanaURL` to Grafana's tailnet URL, and `token` to the
-   `op://` reference of the watcher's own Grafana Viewer token. Leave out `everyMin`, so each runs
-   every minute.
+   `op://` reference of the watcher's own Grafana Viewer token. Set `trustedFolders` on each check
+   but `heartbeat` to the Grafana folders that cloud provisions, as the example does. An alert from
+   another folder reaches stu without its rule's text. Leave out `everyMin`, so each runs every
+   minute.
 6. For the atc gateway's public route, add an `http` check with the route's public URL and
    `status: 200`, as the example's `public-gateway` check does.
 7. For `alerts-axiom`, set the `op://` reference of an Axiom token that can read the monitors and

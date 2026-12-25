@@ -17,8 +17,8 @@ key that stays the same from run to run. The watcher runs each check when it's d
 - alerts-grafana: an `owner` check opens one fault for each firing alert it reads, keyed by the
   alert name and fingerprint. While Grafana can't be read, the `heartbeat` check opens a `grafana`
   fault, and the `owner` check runs blind and keeps its faults. The `tcp` check still runs. `path`
-  skips the `Heartbeat` alert, and `agent-backstop` waits until an agent alert is hours old.
-  `run-watch` drives the `owner` and `heartbeat` watches.
+  skips the `Heartbeat` alert, and `agent-backstop` opens a fault only once an agent alert has fired
+  for more than six hours. `run-watch` drives the `owner` and `heartbeat` watches.
 - notices: the `agent` and `missed` watches open notices, each sent once in one message per run and
   never recovered. Can't be driven: `run-watch` writes no `agent` or `missed` check, and its
   stand-in Grafana holds no alert state history.

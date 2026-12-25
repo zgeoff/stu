@@ -146,11 +146,25 @@ async function runCheck(
     return match(result)
       .returnType<CheckOutcome>()
       .with({ isBlind: true }, () => ({ kind: 'blind', check: id }))
-      .with(P.array(), (faults) => ({ kind: 'ran', check: id, faults }))
+      .with(P.array(), (faults) => ({
+        kind: 'ran',
+        check: id,
+        faults: faults.map((fault) =>
+          'line' in fault ? { ...fault, line: clipLine(fault.line) } : fault,
+        ),
+      }))
       .exhaustive();
   } catch (error) {
     return { kind: 'threw', check: id, reason: formatReason(error) };
   }
+}
+
+// atc refuses a request past a mebibyte, and a message it refuses stays owed forever, so the engine
+// cuts each line a kind returns. Fifty notices of this size fit in one message.
+const LINE_MAX_CHARS = 4000;
+
+function clipLine(line: string): string {
+  return line.length > LINE_MAX_CHARS ? `${line.slice(0, LINE_MAX_CHARS)} [cut]` : line;
 }
 
 function formatReason(error: unknown): string {

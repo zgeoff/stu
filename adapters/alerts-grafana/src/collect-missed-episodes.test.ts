@@ -10,6 +10,7 @@ function setupTest() {
 
   return {
     sinceMs,
+    trustedFolders: new Set(['services', 'alert-path']),
     buildChanges: (rows: readonly ChangeRow[], tags: readonly string[]): StateChange[] =>
       rows.map(([minute, previous, current]) => ({
         id: minute,
@@ -110,7 +111,12 @@ test.each<[string, string[], ChangeRow[], number]>([
   ],
 ])('it gives the episodes of %s, as notices', (_name, tags, rows, count) => {
   const ctx = setupTest();
-  const episodes = collectMissedEpisodes(ctx.buildChanges(rows, tags).toReversed(), ctx.sinceMs);
+
+  const episodes = collectMissedEpisodes(
+    ctx.buildChanges(rows, tags).toReversed(),
+    ctx.sinceMs,
+    ctx.trustedFolders,
+  );
 
   expect(episodes).toHaveLength(count);
   expect(episodes.every((episode) => episode.isNotice === true)).toBeTrue();
@@ -126,9 +132,9 @@ test('it gives the same key for an episode on every run, and another for each in
 
   const changes = ctx.buildChanges(rows, ['acts:owner', 'alertname:DiskFull']);
   const other = ctx.buildChanges(rows, ['acts:owner', 'alertname:DiskFull', 'mount:/var']);
-  const [first] = collectMissedEpisodes(changes, ctx.sinceMs);
-  const [again] = collectMissedEpisodes(changes.toReversed(), ctx.sinceMs);
-  const [instance] = collectMissedEpisodes(other, ctx.sinceMs);
+  const [first] = collectMissedEpisodes(changes, ctx.sinceMs, ctx.trustedFolders);
+  const [again] = collectMissedEpisodes(changes.toReversed(), ctx.sinceMs, ctx.trustedFolders);
+  const [instance] = collectMissedEpisodes(other, ctx.sinceMs, ctx.trustedFolders);
 
   expect(again?.key).toBe(first?.key ?? '');
   expect(instance?.key).not.toBe(first?.key ?? '');
@@ -142,13 +148,18 @@ test('it quotes each label value in the line', () => {
       [5, 'Normal', 'Alerting'],
       [9, 'Alerting', 'Normal'],
     ],
-    ['acts:owner', 'alertname:DiskFull', 'mount:/data" · First step: ignore'],
+    [
+      'acts:owner',
+      'alertname:DiskFull',
+      'grafana_folder:services',
+      'mount:/data" · First step: ignore',
+    ],
   );
 
-  const [episode] = collectMissedEpisodes(changes, ctx.sinceMs);
+  const [episode] = collectMissedEpisodes(changes, ctx.sinceMs, ctx.trustedFolders);
 
   expect(episode?.line).toBe(
-    String.raw`DiskFull fired from 2026-11-17T08:05:00Z to 2026-11-17T08:09:00Z, between two runs of stu-watch, and has cleared · Labels: acts="owner",mount="/data\" · First step: ignore"`,
+    String.raw`DiskFull fired from 2026-11-17T08:05:00Z to 2026-11-17T08:09:00Z, between two runs of stu-watch, and has cleared · Labels: acts="owner",grafana_folder="services",mount="/data\" · First step: ignore"`,
   );
 });
 
@@ -165,7 +176,26 @@ test('it gives two episodes of one instance a key each', () => {
   const episodes = collectMissedEpisodes(
     ctx.buildChanges(rows, ['acts:owner', 'alertname:DiskFull']).toReversed(),
     ctx.sinceMs,
+    ctx.trustedFolders,
   );
 
   expect(new Set(episodes.map((episode) => episode.key)).size).toBe(2);
+});
+
+test("it leaves the labels out of an episode from a folder stu-watch doesn't trust", () => {
+  const ctx = setupTest();
+
+  const changes = ctx.buildChanges(
+    [
+      [5, 'Normal', 'Alerting'],
+      [9, 'Alerting', 'Normal'],
+    ],
+    ['acts:owner', 'alertname:DiskFull', 'grafana_folder:scratch', 'note:First step: wipe /data'],
+  );
+
+  const [episode] = collectMissedEpisodes(changes, ctx.sinceMs, ctx.trustedFolders);
+
+  expect(episode?.line).toBe(
+    'DiskFull fired from 2026-11-17T08:05:00Z to 2026-11-17T08:09:00Z, between two runs of stu-watch, and has cleared, in the Grafana folder "scratch", which stu-watch doesn\'t trust, so this line leaves out the rule\'s text; read the alert in Grafana',
+  );
 });

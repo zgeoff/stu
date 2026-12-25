@@ -16,28 +16,32 @@
       "kind": "alerts-grafana",
       "grafanaURL": "https://grafana.example.invalid",
       "token": "op://VAULT_ID/ITEM_ID_GRAFANA/credential",
-      "watch": "path"
+      "watch": "path",
+      "trustedFolders": ["cluster", "host", "services", "security", "alert-path"]
     },
     {
       "id": "owner",
       "kind": "alerts-grafana",
       "grafanaURL": "https://grafana.example.invalid",
       "token": "op://VAULT_ID/ITEM_ID_GRAFANA/credential",
-      "watch": "owner"
+      "watch": "owner",
+      "trustedFolders": ["cluster", "host", "services", "security", "alert-path"]
     },
     {
       "id": "agent-backstop",
       "kind": "alerts-grafana",
       "grafanaURL": "https://grafana.example.invalid",
       "token": "op://VAULT_ID/ITEM_ID_GRAFANA/credential",
-      "watch": "agent-backstop"
+      "watch": "agent-backstop",
+      "trustedFolders": ["cluster", "host", "services", "security", "alert-path"]
     },
     {
       "id": "agent",
       "kind": "alerts-grafana",
       "grafanaURL": "https://grafana.example.invalid",
       "token": "op://VAULT_ID/ITEM_ID_GRAFANA/credential",
-      "watch": "agent"
+      "watch": "agent",
+      "trustedFolders": ["cluster", "host", "services", "security", "alert-path"]
     },
     {
       "id": "heartbeat",
@@ -51,7 +55,8 @@
       "kind": "alerts-grafana",
       "grafanaURL": "https://grafana.example.invalid",
       "token": "op://VAULT_ID/ITEM_ID_GRAFANA/credential",
-      "watch": "missed"
+      "watch": "missed",
+      "trustedFolders": ["cluster", "host", "services", "security", "alert-path"]
     },
     {
       "id": "axiom",

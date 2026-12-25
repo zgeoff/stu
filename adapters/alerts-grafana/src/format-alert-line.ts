@@ -14,8 +14,19 @@ const DETAILS: readonly (readonly [string, string])[] = [
 const PLAIN_LABELS = new Set(['alertname']);
 
 // One line that tells stu enough to act without opening Grafana. The label values are quoted, so
-// none can pass for the line's own text.
-export function formatAlertLine(alert: GrafanaAlert, lead: string): string {
+// none can pass for the line's own text. An alert from a folder stu-watch doesn't trust gives only
+// its folder, because anyone who can edit that folder wrote the rest.
+export function formatAlertLine(
+  alert: GrafanaAlert,
+  trustedFolders: ReadonlySet<string>,
+  lead: string,
+): string {
+  const folder = alert.labels['grafana_folder'] ?? '';
+
+  if (!trustedFolders.has(folder)) {
+    return formatUntrustedLine(folder, lead);
+  }
+
   const details = DETAILS.flatMap(([annotation, name]) => {
     const text = alert.annotations[annotation];
 
@@ -35,4 +46,8 @@ export function formatAlertLine(alert: GrafanaAlert, lead: string): string {
     ...(labels.length === 0 ? [] : [`Labels: ${labels.join(',')}`]),
     ...(alert.generatorURL === undefined ? [] : [`Rule: ${alert.generatorURL}`]),
   ].join(' · ');
+}
+
+export function formatUntrustedLine(folder: string, lead: string): string {
+  return `${lead}, in the Grafana folder ${JSON.stringify(folder)}, which stu-watch doesn't trust, so this line leaves out the rule's text; read the alert in Grafana`;
 }

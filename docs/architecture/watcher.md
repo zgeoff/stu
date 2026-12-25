@@ -38,14 +38,16 @@ recovery.
 
 A kind that can't look, while another check tells stu why, runs blind. A blind run keeps every fault
 of its check as it is, opens nothing, and opens no cannot-run fault, so one cause reaches stu once.
-Each `alerts-grafana` check also reads the `Heartbeat` alert. It runs blind only while that read
-fails too, so the `heartbeat` check tells stu the cause. When the `Heartbeat` read works, a check
-whose own read fails throws.
+The `alerts-grafana` checks of one run share one read of Grafana's alert list, the `heartbeat`
+check's among them. A check runs blind only when that read fails, so the `heartbeat` check tells stu
+the cause. A config with no `heartbeat` check on the same Grafana and token leaves that failure
+unreported.
 
 Each kind gets the time of the run and the time of its check's last run that returned faults. That
 second time skips runs that threw or ran blind, so a kind that reads what happened since, such as
 the `missed` check, never loses the time a source was down. The reported file holds it under
-`lastSeen` only for a check whose last run threw or ran blind.
+`lastSeen`. A file from before `lastSeen` gives no check a time, because its `lastRun` counts runs
+that threw.
 
 A check with `everyMin` runs when that many minutes have passed since its last run, less a few
 seconds of slack, so a timer that fires a little early still runs it. A last run later than now also
@@ -106,8 +108,8 @@ sets what each part reports:
 
 - `owner` opens a fault for each firing alert it reads.
 - `path` opens a fault for each firing alert it reads, except the `Heartbeat` alert.
-- `agent-backstop` opens a fault for an agent alert only once the alert has fired for longer than
-  the design's backstop allows.
+- `agent-backstop` opens a fault for an agent alert only once the alert has fired for more than six
+  hours.
 - `agent` opens a notice for each alert that started firing after its check's last run that returned
   faults, less the lag Grafana takes to write an alert. Its first run reports every firing agent
   alert.
@@ -116,14 +118,19 @@ sets what each part reports:
 
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
-`alert-path` episode that began after the check's last run that returned faults, and has cleared. An
-episode that began well before that run was firing at it, so the `owner` and `path` checks told stu
-of it then. The check also counts episodes that began within Grafana's write lag before that run, so
-an episode that started and cleared just before a run reaches stu, and one that the live checks also
-saw can reach stu twice. Each episode's key holds its start, so stu hears of it once from `missed`.
+`alert-path` episode that began after the check's last run that returned faults, less Grafana's
+write lag, and has cleared. An episode that began before that either was firing at an earlier run,
+where the live `owner` and `path` checks saw it, or had cleared before one, which counted it. An
+episode that began within the lag before that run can reach stu from the live checks and once more
+from `missed`. The lag lets an episode that started and cleared just before a run reach stu. Each
+episode's key holds its start, so stu hears of it once from `missed`.
 
 An alert that its rule keeps firing, which Grafana marks `Recovering`, has not cleared. When that
 run lies further back than the check reads, a notice tells stu which span it didn't read.
+
+An alert reaches stu with its rule's text only when its Grafana folder is one of the check's
+`trustedFolders`. Grafana sets the folder, and only someone who can edit a folder can put a rule in
+it, so an alert from another folder reaches stu with its name and folder alone.
 
 `alerts-axiom` counts a monitor as firing while its newest run left it `open`, and one open group is
 enough for a monitor that groups its results. The kind reads runs because Axiom's notifications
@@ -177,7 +184,8 @@ A kind marks a fault as a notice when it reports something that happened, such a
 fired and cleared, and has nothing to recover from. The notices that one check opens in one run
 share one send key, so stu gets one `NOTICE` message that lists them. A run that opens more notices
 than one message holds splits them into batches, each under its own send key, because atc refuses a
-request past a fixed size. A notice stays in the reported file, silent, while its check keeps
+request past a fixed size. The engine cuts any line a kind returns to a length that fits, so no
+message grows past that size. A notice stays in the reported file, silent, while its check keeps
 returning it, and leaves with no message once the check stops. A notice whose message atc hasn't
 taken stays owed, even after its check stops returning it.
 

@@ -14,6 +14,9 @@ export interface AlertTimes {
 
   // the agent watch reports only alerts that started after this; null: every alert, on a first run
   readonly startedAfterMs: number | null;
+
+  // the folders whose alerts stu hears in full
+  readonly trustedFolders: ReadonlySet<string>;
 }
 
 export function pickAlertFaults(
@@ -27,7 +30,11 @@ export function pickAlertFaults(
         .filter((alert) => watch === 'owner' || alert.labels['alertname'] !== 'Heartbeat')
         .map((alert) => ({
           key: formatInstanceKey(alert),
-          line: formatAlertLine(alert, `${getAlertName(alert)} has fired since ${alert.startsAt}`),
+          line: formatAlertLine(
+            alert,
+            times.trustedFolders,
+            `${getAlertName(alert)} has fired since ${alert.startsAt}`,
+          ),
         })),
     )
     .with('agent-backstop', () =>
@@ -37,6 +44,7 @@ export function pickAlertFaults(
           key: formatInstanceKey(alert),
           line: formatAlertLine(
             alert,
+            times.trustedFolders,
             `${getAlertName(alert)} has fired for over 6 hours, since ${alert.startsAt}, and no agent has cleared it`,
           ),
         })),
@@ -48,6 +56,7 @@ export function pickAlertFaults(
           key: `${formatInstanceKey(alert)}/${alert.startsAt}`,
           line: formatAlertLine(
             alert,
+            times.trustedFolders,
             `${getAlertName(alert)} started firing at ${alert.startsAt}`,
           ),
           isNotice: true as const,
