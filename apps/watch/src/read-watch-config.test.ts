@@ -25,12 +25,6 @@ test('it loads the committed example config, which names only placeholder hosts 
     notify: { kind: 'atc', session: 's0-stu-session-id' },
     statePath: join(import.meta.dir, '..', 'stu-watch.reported.json'),
     checks: [
-      { id: 'memory', kind: 'memory', minAvailablePct: 10, maxFullAvg60: 20 },
-      { id: 'disk', kind: 'disk', everyMin: 15, paths: ['/'], maxUsedPct: 90 },
-      { id: 'tunnel-a', kind: 'tcp', host: 'tunnel-a.example', port: 2222 },
-      { id: 'tunnel-b', kind: 'tcp', host: 'tunnel-b.example', port: 2222 },
-      { id: 'sessions-dead', kind: 'session-dead' },
-      { id: 'sessions-stuck', kind: 'session-stuck', stuckMin: 30 },
       {
         id: 'public-gateway',
         kind: 'http',

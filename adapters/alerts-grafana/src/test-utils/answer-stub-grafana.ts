@@ -23,6 +23,9 @@ export interface StubGrafana {
 
   // true: it answers every request with a 503, as a proxy in front of a dead Grafana does
   isDown: boolean;
+
+  // true: it answers its alert state history with a 503, and its alert list as usual
+  isHistoryDown: boolean;
   alerts: StubGrafanaAlert[];
   changes: StubStateChange[];
 }
@@ -55,6 +58,10 @@ export function answerStubGrafana(grafana: StubGrafana, request: Request): Respo
           }),
         ),
     );
+  }
+
+  if (url.pathname === '/api/annotations' && grafana.isHistoryDown) {
+    return new Response('no healthy upstream', { status: 503 });
   }
 
   if (url.pathname === '/api/annotations') {

@@ -61,6 +61,25 @@ test.each<[string, string[], ChangeRow[], number]>([
     ],
     0,
   ],
+  [
+    'an episode held firing by its keep-firing-for time',
+    ['acts:owner', 'alertname:DiskFull'],
+    [
+      [5, 'Normal', 'Alerting'],
+      [7, 'Alerting', 'Recovering'],
+      [9, 'Recovering', 'Normal'],
+    ],
+    1,
+  ],
+  [
+    'an episode still recovering',
+    ['acts:owner', 'alertname:DiskFull'],
+    [
+      [5, 'Normal', 'Alerting'],
+      [7, 'Alerting', 'Recovering'],
+    ],
+    0,
+  ],
   ['an episode still firing', ['acts:owner', 'alertname:DiskFull'], [[5, 'Normal', 'Alerting']], 0],
   [
     'an agent episode',

@@ -28,7 +28,7 @@ key that stays the same from run to run. The watcher runs each check when it's d
 ## How a user reaches it
 
 - The owner adds a check to the watcher's config, and the next run of the systemd timer runs it. For
-  one check of each kind, see
+  the checks the owner runs, see
   [`stu-watch.config.example.json`](../../../../apps/watch/stu-watch.config.example.json).
 
 ## How to drive it

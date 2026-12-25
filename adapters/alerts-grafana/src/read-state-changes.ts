@@ -1,3 +1,4 @@
+import { match } from 'ts-pattern';
 import { z } from 'zod';
 import { readGrafana } from './read-grafana.ts';
 import type { GrafanaRead, GrafanaSource, StateChange } from './types.ts';
@@ -41,19 +42,19 @@ export async function readStateChanges(
     ANNOTATIONS,
   );
 
-  if (read.kind === 'unread') {
-    return read;
-  }
-
-  return {
-    kind: 'read',
-    value: read.value.map((annotation) => ({
-      id: annotation.id,
-      alertID: annotation.alertId,
-      timeMs: annotation.time,
-      previous: annotation.prevState,
-      current: annotation.newState,
-      tags: annotation.tags ?? [],
-    })),
-  };
+  return match(read)
+    .returnType<GrafanaRead<StateChange[]>>()
+    .with({ kind: 'unread' }, (unread) => unread)
+    .with({ kind: 'read' }, (annotations) => ({
+      kind: 'read',
+      value: annotations.value.map((annotation) => ({
+        id: annotation.id,
+        alertID: annotation.alertId,
+        timeMs: annotation.time,
+        previous: annotation.prevState,
+        current: annotation.newState,
+        tags: annotation.tags ?? [],
+      })),
+    }))
+    .exhaustive();
 }

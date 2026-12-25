@@ -34,12 +34,16 @@ function setupTest(
     }),
     ownerTags: ['acts:owner', 'alertname:DiskFull', 'grafana_folder:host'],
     toMs: (time: string) => Temporal.Instant.from(time).epochMilliseconds,
-    buildAgentAlert: (alertname: string, fingerprint: string) =>
+    buildAgentAlert: (
+      alertname: string,
+      fingerprint: string,
+      startsAt = '2026-11-17T07:59:30.000Z',
+    ) =>
       buildMockGrafanaAlert({
         labels: { alertname, acts: 'agent', repo: 'zgeoff/cloud' },
         annotations: { summary: `${alertname} summary` },
         fingerprint,
-        startsAt: '2026-11-17T07:59:30.000Z',
+        startsAt,
       }),
     file,
     texts: () => notifier.sent.map((message) => message.text),
@@ -168,8 +172,8 @@ test('it sends stu one summary of the agent alerts that started since the last r
 
   ctx.stub.grafana.alerts = [
     ctx.buildAgentAlert('CronJobStale', 'aa00000000000000'),
-    ctx.buildAgentAlert('PodCrashLooping', 'bb00000000000000'),
-    ctx.buildAgentAlert('VolumeFull', 'cc00000000000000'),
+    ctx.buildAgentAlert('PodCrashLooping', 'bb00000000000000', '2026-11-17T08:00:40.000Z'),
+    ctx.buildAgentAlert('VolumeFull', 'cc00000000000000', '2026-11-17T08:00:50.000Z'),
   ];
 
   await ctx.runAt('2026-11-17T08:01:00Z');
@@ -255,6 +259,29 @@ test('it reads the state history from a few minutes before the last run that rea
   );
 
   expect(ctx.texts()).toStrictEqual([]);
+});
+
+test('it opens the cannot-run fault of the missed check when only the state history is down', async () => {
+  const ctx = setupTest(['missed']);
+
+  ctx.stub.grafana.isHistoryDown = true;
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    'FAULT missed: cannot run: Grafana answered 503 for the alert state history',
+  ]);
+});
+
+test('it tells stu when the PC slept past the week the missed check reads back', async () => {
+  const ctx = setupTest(['missed']);
+
+  await ctx.runAt('2026-11-01T08:00:00Z');
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    "NOTICE missed: stu-watch last read Grafana's alert state history at 2026-11-01T08:00:00Z, and reads back only to 2026-11-10T07:59:30Z; look in Grafana for episodes between the two",
+  ]);
 });
 
 test('it opens the cannot-run fault of the missed check when Grafana refuses its token', async () => {

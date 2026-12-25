@@ -9,10 +9,17 @@ export type AlertWatch = 'path' | 'owner' | 'agent-backstop' | 'agent';
 // An agent alert this old has outlived the boxxy item that should have fixed it.
 const BACKSTOP_AFTER_MS = 6 * 60 * 60_000;
 
+export interface AlertTimes {
+  readonly atMs: number;
+
+  // the agent watch reports only alerts that started after this; null: every alert, on a first run
+  readonly startedAfterMs: number | null;
+}
+
 export function pickAlertFaults(
   watch: AlertWatch,
   alerts: readonly GrafanaAlert[],
-  atMs: number,
+  times: AlertTimes,
 ): Fault[] {
   return match(watch)
     .with('path', 'owner', () =>
@@ -25,10 +32,7 @@ export function pickAlertFaults(
     )
     .with('agent-backstop', () =>
       alerts
-        .filter(
-          (alert) =>
-            atMs - Temporal.Instant.from(alert.startsAt).epochMilliseconds > BACKSTOP_AFTER_MS,
-        )
+        .filter((alert) => times.atMs - toStartMs(alert) > BACKSTOP_AFTER_MS)
         .map((alert) => ({
           key: formatInstanceKey(alert),
           line: formatAlertLine(
@@ -38,11 +42,16 @@ export function pickAlertFaults(
         })),
     )
     .with('agent', () =>
-      alerts.map((alert) => ({
-        key: `${formatInstanceKey(alert)}/${alert.startsAt}`,
-        line: formatAlertLine(alert, `${getAlertName(alert)} started firing at ${alert.startsAt}`),
-        isNotice: true as const,
-      })),
+      alerts
+        .filter((alert) => times.startedAfterMs === null || toStartMs(alert) > times.startedAfterMs)
+        .map((alert) => ({
+          key: `${formatInstanceKey(alert)}/${alert.startsAt}`,
+          line: formatAlertLine(
+            alert,
+            `${getAlertName(alert)} started firing at ${alert.startsAt}`,
+          ),
+          isNotice: true as const,
+        })),
     )
     .exhaustive();
 }
@@ -54,4 +63,8 @@ function formatInstanceKey(alert: GrafanaAlert): string {
 
 function getAlertName(alert: GrafanaAlert): string {
   return alert.labels['alertname'] ?? 'an alert with no alertname';
+}
+
+function toStartMs(alert: GrafanaAlert): number {
+  return Temporal.Instant.from(alert.startsAt).epochMilliseconds;
 }

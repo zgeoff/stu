@@ -933,6 +933,32 @@ test('it gives null as the last seen time to a check whose every run threw', asy
   expect(kind.mock.calls.map(([, context]) => context.lastSeenAt)).toStrictEqual([null, null]);
 });
 
+test('it resends an owed notice after a long silence with the line it first sent, under the same key', async () => {
+  const ctx = setupTest();
+
+  const kinds = {
+    agent: makeStubKind([
+      [{ key: 'a', line: 'first line', isNotice: true }],
+      [{ key: 'a', line: 'changed line', isNotice: true }],
+    ]),
+  };
+
+  const checks = [{ id: 'agent', kind: 'agent' }];
+  const notifier = buildStubNotifier([{ kind: 'failed', reason: 'reply lost' }, { kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+
+  const notices = notifier.sent.filter((message) => message.text.startsWith('NOTICE'));
+
+  expect(notices.map((message) => message.text)).toStrictEqual([
+    'NOTICE agent: first line',
+    'NOTICE agent: first line',
+  ]);
+
+  expect(new Set(notices.map((message) => message.idempotencyKey)).size).toBe(1);
+});
+
 test('it leaves owed notices out of the summary after a long silence, and sends them once atc takes it', async () => {
   const ctx = setupTest();
   const notice = { key: 'a', line: 'OwnerThing fired and cleared', isNotice: true as const };

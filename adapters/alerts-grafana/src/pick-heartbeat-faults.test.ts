@@ -23,6 +23,7 @@ test.each<[string, string[], string[]]>([
   ['a heartbeat scraped 5 minutes and a second ago', ['1794902099'], ['heartbeat']],
   ['no heartbeat', [], ['heartbeat']],
   ['a heartbeat whose scrapedAt holds no time', ['<no value>'], ['heartbeat']],
+  ['a heartbeat whose scrapedAt is Infinity', ['Infinity'], ['heartbeat']],
 ])('it gives the faults of %s', (_name, scrapedAt, keys) => {
   const ctx = setupTest();
 

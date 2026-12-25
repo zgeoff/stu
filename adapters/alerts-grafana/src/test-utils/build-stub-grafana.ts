@@ -8,6 +8,7 @@ export function buildStubGrafana(state: Partial<StubGrafana> = {}) {
   const grafana: StubGrafana = {
     token: 'glsa_test_token',
     isDown: false,
+    isHistoryDown: false,
     alerts: [],
     changes: [],
     ...state,

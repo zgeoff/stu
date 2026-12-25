@@ -66,9 +66,9 @@ function collectEpisodes(
   let startMs: number | null = null;
 
   for (const change of ordered) {
-    if (isAlerting(change.current) && !isAlerting(change.previous)) {
+    if (isFiring(change.current) && !isFiring(change.previous)) {
       startMs = change.timeMs;
-    } else if (isAlerting(change.previous) && !isAlerting(change.current)) {
+    } else if (isFiring(change.previous) && !isFiring(change.current)) {
       if (startMs !== null && startMs > sinceMs) {
         episodes.push(buildEpisodeNotice(instance, startMs, change.timeMs));
       }
@@ -80,9 +80,10 @@ function collectEpisodes(
   return episodes;
 }
 
-// Grafana writes a firing state as Alerting, or with a reason, such as "Alerting (Error)".
-function isAlerting(state: string): boolean {
-  return state.startsWith('Alerting');
+// Grafana writes a firing state as Alerting, or with a reason, such as "Alerting (Error)". An alert
+// held by its rule's keep-firing-for time is Recovering, and still fires.
+function isFiring(state: string): boolean {
+  return state.startsWith('Alerting') || state.startsWith('Recovering');
 }
 
 function buildEpisodeNotice(instance: AlertInstance, startMs: number, endMs: number): Fault {

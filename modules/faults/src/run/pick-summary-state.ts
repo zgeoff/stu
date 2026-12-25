@@ -51,7 +51,9 @@ function isAnyOwed(reported: Reported): boolean {
   );
 }
 
-// A fault keeps the line it opened with, which can be weeks old by now.
+// A fault keeps the line it opened with, which can be weeks old by now. A notice keeps its line, because
+// its owed message goes out under its first send key, and atc refuses a changed message under a key it
+// has run.
 function pickLatestLines(reported: Reported, findings: RunFindings): Reported {
   const seen = pickChanges({ faults: {}, lastRun: {} }, findings);
 
@@ -60,7 +62,9 @@ function pickLatestLines(reported: Reported, findings: RunFindings): Reported {
     faults: Object.fromEntries(
       Object.entries(reported.faults).map(([key, fault]) => [
         key,
-        { ...fault, line: findOwn(seen.faults, key)?.line ?? fault.line },
+        fault.isNotice === true
+          ? fault
+          : { ...fault, line: findOwn(seen.faults, key)?.line ?? fault.line },
       ]),
     ),
   };

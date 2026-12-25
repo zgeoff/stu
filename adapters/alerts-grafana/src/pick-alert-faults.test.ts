@@ -15,12 +15,12 @@ function setupTest() {
   }));
 
   return {
-    pick: (watch: AlertWatch) =>
-      pickAlertFaults(
-        watch,
-        alerts,
-        Temporal.Instant.from('2026-11-17T08:00:00Z').epochMilliseconds,
-      ),
+    pick: (watch: AlertWatch, startedAfter: string | null = null) =>
+      pickAlertFaults(watch, alerts, {
+        atMs: Temporal.Instant.from('2026-11-17T08:00:00Z').epochMilliseconds,
+        startedAfterMs:
+          startedAfter === null ? null : Temporal.Instant.from(startedAfter).epochMilliseconds,
+      }),
   };
 }
 
@@ -47,4 +47,12 @@ test('it gives the agent watch notices, and the others faults', () => {
 
   expect(ctx.pick('agent').every((fault) => fault.isNotice === true)).toBeTrue();
   expect(ctx.pick('owner').some((fault) => fault.isNotice === true)).toBeFalse();
+});
+
+test('it gives the agent watch only the alerts that started after the last run', () => {
+  const ctx = setupTest();
+
+  expect(ctx.pick('agent', '2026-11-17T01:59:59Z').map((fault) => fault.key)).toStrictEqual([
+    'New/New-fp/2026-11-17T02:00:00Z',
+  ]);
 });

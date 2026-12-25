@@ -33,36 +33,38 @@ export async function runWatch(ctx: DriveContext, pass: WatchPass): Promise<{ st
     fetch: (request) => answerStandInGrafana(pass.grafana, request, pass.clock.now()),
   });
 
-  await writeFile(
-    configPath,
-    JSON.stringify(
-      buildWatchConfig(run.session, {
-        probePort,
-        grafanaPort: grafana.port ?? 0,
-      }),
-    ),
-  );
-
-  const command = buildWatchCommand(run, {
-    path: pass.path,
-    main: WATCH_MAIN,
-    configPath,
-  });
-
-  const listener =
-    pass.port === 'open'
-      ? Bun.listen({
-          hostname: '127.0.0.1',
-          port: probePort,
-          socket: {
-            data: (socket) => {
-              socket.end();
-            },
-          },
-        })
-      : null;
+  let listener: Bun.TCPSocketListener | null = null;
 
   try {
+    await writeFile(
+      configPath,
+      JSON.stringify(
+        buildWatchConfig(run.session, {
+          probePort,
+          grafanaPort: grafana.port ?? 0,
+        }),
+      ),
+    );
+
+    const command = buildWatchCommand(run, {
+      path: pass.path,
+      main: WATCH_MAIN,
+      configPath,
+    });
+
+    listener =
+      pass.port === 'open'
+        ? Bun.listen({
+            hostname: '127.0.0.1',
+            port: probePort,
+            socket: {
+              data: (socket) => {
+                socket.end();
+              },
+            },
+          })
+        : null;
+
     const result = await ctx.exec(command);
 
     if (result.exitCode !== 0) {

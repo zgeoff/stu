@@ -1,9 +1,6 @@
 import type { Fault, UnseenFault } from '@stu/model';
+import { match } from 'ts-pattern';
 import type { GrafanaAlert, GrafanaRead } from './types.ts';
-
-// Grafana evaluates each rule every minute, so a heartbeat this old means that evaluation stalled or
-// the scrape it reads went stale.
-const STALE_AFTER_MS = 5 * 60_000;
 
 // The heartbeat check reports what stops every other check reading Grafana, under `grafana`, and a
 // heartbeat that is missing or stale, under `heartbeat`.
@@ -11,14 +8,22 @@ export function pickHeartbeatFaults(
   read: GrafanaRead<readonly GrafanaAlert[]>,
   atMs: number,
 ): (Fault | UnseenFault)[] {
-  if (read.kind === 'unread') {
-    return [
-      { key: 'grafana', line: `${read.reason}, so no check can read Grafana's alerts` },
+  return match(read)
+    .returnType<(Fault | UnseenFault)[]>()
+    .with({ kind: 'unread' }, (unread) => [
+      { key: 'grafana', line: `${unread.reason}, so no check can read Grafana's alerts` },
       { key: 'heartbeat', isUnseen: true },
-    ];
-  }
+    ])
+    .with({ kind: 'read' }, (alerts) => pickHeartbeatAge(alerts.value, atMs))
+    .exhaustive();
+}
 
-  const scrapedAtMs = read.value.map((alert) => Number(alert.annotations['scrapedAt']) * 1000);
+// Grafana evaluates each rule every minute, so a heartbeat this old means that evaluation stalled or
+// the scrape it reads went stale.
+const STALE_AFTER_MS = 5 * 60_000;
+
+function pickHeartbeatAge(alerts: readonly GrafanaAlert[], atMs: number): Fault[] {
+  const scrapedAtMs = alerts.map((alert) => Number(alert.annotations['scrapedAt']) * 1000);
 
   if (scrapedAtMs.length === 0) {
     return [
@@ -31,7 +36,7 @@ export function pickHeartbeatFaults(
 
   const newestMs = Math.max(...scrapedAtMs);
 
-  if (Number.isNaN(newestMs)) {
+  if (!Number.isFinite(newestMs)) {
     return [
       {
         key: 'heartbeat',

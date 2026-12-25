@@ -8,7 +8,7 @@ import type {
   SendOutcome,
 } from '@stu/model';
 import invariant from 'tiny-invariant';
-import { match } from 'ts-pattern';
+import { P, match } from 'ts-pattern';
 import { z } from 'zod';
 import { findOwn } from './find-own.ts';
 import { findLongSilence } from './run/find-long-silence.ts';
@@ -142,11 +142,11 @@ async function runCheck(
   try {
     const result = await kind(params, context);
 
-    if ('isBlind' in result) {
-      return { kind: 'blind', check: id };
-    }
-
-    return { kind: 'ran', check: id, faults: result };
+    return match(result)
+      .returnType<CheckOutcome>()
+      .with({ isBlind: true }, () => ({ kind: 'blind', check: id }))
+      .with(P.array(), (faults) => ({ kind: 'ran', check: id, faults }))
+      .exhaustive();
   } catch (error) {
     return { kind: 'threw', check: id, reason: formatReason(error) };
   }

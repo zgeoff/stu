@@ -102,19 +102,22 @@ Each `alerts-grafana` check reads one part of what Grafana knows, which its `wat
 the
 [observability design in the cloud repo](https://github.com/zgeoff/cloud/blob/7f64d92c2ac825875e323da73bd075cda013a0fa/docs/design/observability-rework/alerting.md#the-stu-watcher)
 sets what each part reports. The `path`, `owner` and `agent-backstop` checks open a fault for each
-firing alert they read, and the `agent` check opens a notice for each alert that started firing. The
-`heartbeat` check reports what stops every other check reading Grafana, and a `Heartbeat` alert that
-is missing or stale.
+firing alert they read, and the `agent` check opens a notice for each alert that started firing
+since its last run. The `heartbeat` check reports what stops every other check reading Grafana, and
+a `Heartbeat` alert that is missing or stale.
 
-`missed` runs blind while Grafana gives no answer or fails on its own side, and throws on any other
-failed read, such as a refused token.
+`missed` runs blind only while the alert list can't be read either, so the `heartbeat` check reports
+the cause. It throws on any other failed read of the state history, such as a refused token or a
+history that fails while the alert list answers.
 
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
 `alert-path` episode that began after the check's last run that returned faults, and has cleared. An
 episode that began before that run was firing at it, so the `owner` and `path` checks told stu of it
-then. The read reaches further back than that run, so an episode stays in sight for a few runs and
-stu hears of it once.
+then. An alert that its rule keeps firing, which Grafana marks `Recovering`, has not cleared. When
+that run lies further back than the check reads, a notice tells stu which span it didn't read. The
+read reaches further back than that run, so an episode stays in sight for a few runs and stu hears
+of it once.
 
 `alerts-axiom` counts a monitor as firing while its newest run left it `open`, and one open group is
 enough for a monitor that groups its results. The kind reads runs because Axiom's notifications
