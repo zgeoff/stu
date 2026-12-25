@@ -54,7 +54,13 @@ function makeSecretKind(
 
     return match(result)
       .returnType<KindResult>()
-      .with({ isBlind: true }, (blind) => blind)
+      .with({ isBlind: true }, (blind) => ({
+        isBlind: true as const,
+        cause: {
+          key: toMaskedText(blind.cause.key, masks),
+          reason: toMaskedText(blind.cause.reason, masks),
+        },
+      }))
       .with(P.array(), (faults) => maskFaults(faults, masks))
       .exhaustive();
   };

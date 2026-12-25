@@ -18,6 +18,7 @@ import { formatSummaryMessage } from './run/format-summary-message.ts';
 import { isDue } from './run/is-due.ts';
 import { pickChanges } from './run/pick-changes.ts';
 import type { CheckOutcome, RunFindings } from './run/pick-changes.ts';
+import { pickReportedBlinds } from './run/pick-reported-blinds.ts';
 import { pickSendStep } from './run/pick-send-step.ts';
 import type { SendStep } from './run/pick-send-step.ts';
 import { pickSummaryState } from './run/pick-summary-state.ts';
@@ -81,10 +82,11 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
     isDue(check, findOwn(run.state.lastRun, check.id), run.at.epochMilliseconds),
   );
 
-  const outcomes = await Promise.all(
+  const ranOutcomes = await Promise.all(
     due.map((check) => runCheck(check, run.kinds, buildKindContext(run, check.id))),
   );
 
+  const outcomes = pickReportedBlinds(ranOutcomes, run.state);
   const ledger: Ledger = { state: run.state, sent: 0, failures: [] };
 
   const findings: RunFindings = {
@@ -145,7 +147,7 @@ async function runCheck(
 
     return match(result)
       .returnType<CheckOutcome>()
-      .with({ isBlind: true }, () => ({ kind: 'blind', check: id }))
+      .with({ isBlind: true }, (blind) => ({ kind: 'blind', check: id, cause: blind.cause }))
       .with(P.array(), (faults) => ({
         kind: 'ran',
         check: id,
@@ -160,11 +162,14 @@ async function runCheck(
 }
 
 // atc refuses a request past a mebibyte, and a message it refuses stays owed forever, so the engine
-// cuts each line a kind returns. Fifty notices of this size fit in one message.
+// cuts each line a kind returns. A control character or a lone surrogate takes six bytes in JSON, so
+// each becomes one that takes at most three, and fifty notices of this size fit in one message.
 const LINE_MAX_CHARS = 4000;
 
 function clipLine(line: string): string {
-  return line.length > LINE_MAX_CHARS ? `${line.slice(0, LINE_MAX_CHARS)} [cut]` : line;
+  const plain = line.toWellFormed().replaceAll(/\p{Cc}/gu, ' ');
+
+  return plain.length > LINE_MAX_CHARS ? `${plain.slice(0, LINE_MAX_CHARS)} [cut]` : plain;
 }
 
 function formatReason(error: unknown): string {

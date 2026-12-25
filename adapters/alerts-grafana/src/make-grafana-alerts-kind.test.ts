@@ -263,7 +263,9 @@ test('it tells stu, on the first run after the PC wakes, of an owner episode tha
 });
 
 test('it reads the state history from 30 seconds before the last run that read Grafana, past runs while Grafana was down', async () => {
-  const ctx = setupTest(['missed']);
+  const ctx = setupTest(['missed', 'heartbeat']);
+
+  ctx.stub.grafana.alerts = [ctx.heartbeat];
 
   await ctx.runAt('2026-11-17T08:00:00Z');
 
@@ -279,7 +281,8 @@ test('it reads the state history from 30 seconds before the last run that read G
     `/api/annotations?type=alert&from=${ctx.toMs('2026-11-17T07:59:30Z')}&to=${ctx.toMs('2026-11-17T08:02:00Z')}&limit=5000`,
   );
 
-  expect(ctx.texts()).toStrictEqual([]);
+  // the missed check ran blind, and only the heartbeat check told stu
+  expect(ctx.texts().every((text) => text.includes('heartbeat:grafana'))).toBeTrue();
 });
 
 test('it opens the cannot-run fault of the missed check when only the state history is down', async () => {
@@ -355,7 +358,7 @@ test("it leaves the rule's text out of an owner alert from a folder the check do
   await ctx.runAt('2026-11-17T08:00:00Z');
 
   expect(ctx.texts()).toStrictEqual([
-    'FAULT owner:DiskFull/6f2c0a1b2c3d4e5f: DiskFull has fired since 2026-11-17T07:50:00.000Z, in the Grafana folder "scratch", which stu-watch doesn\'t trust, so this line leaves out the rule\'s text; read the alert in Grafana',
+    "FAULT owner:untrusted/6f2c0a1b2c3d4e5f: an alert has fired since 2026-11-17T07:50:00.000Z, from a Grafana folder that stu-watch doesn't trust, so this line leaves out the rule's name, folder and text; read the alert in Grafana",
   ]);
 });
 
@@ -458,5 +461,17 @@ test('it sends the token to Grafana as a bearer token', async () => {
 
   expect(requests.map((headers) => headers.get('authorization'))).toStrictEqual([
     'Bearer glsa_test_token',
+  ]);
+});
+
+test('it opens the cannot-run fault of an owner check whose Grafana is down while no heartbeat check runs', async () => {
+  const ctx = setupTest(['owner']);
+
+  ctx.stub.grafana.outage = 'down';
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    'FAULT owner: cannot run: Grafana answered 503 for the alert list',
   ]);
 });

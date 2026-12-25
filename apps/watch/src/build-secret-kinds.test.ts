@@ -340,12 +340,19 @@ test('it keeps a notice a notice, with a read value masked in its line', async (
 });
 
 test('it forwards the run context and returns a blind result unchanged', async () => {
-  const owner = makeStubKind([{ isBlind: true }]);
+  const owner = makeStubKind([
+    { isBlind: true, cause: { key: 'down', reason: 'the source is down' } },
+  ]);
+
   const kinds = buildSecretKinds({ owner }, buildStubSecrets({}).secrets);
   const runContext = buildMockKindContext();
 
   const result = await kinds['owner']?.({}, runContext);
 
-  expect(result).toStrictEqual({ isBlind: true });
+  expect(result).toStrictEqual({
+    isBlind: true,
+    cause: { key: 'down', reason: 'the source is down' },
+  });
+
   expect(owner.mock.calls[0]?.[1]).toBe(runContext);
 });

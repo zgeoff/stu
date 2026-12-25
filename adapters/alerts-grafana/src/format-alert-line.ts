@@ -24,7 +24,7 @@ export function formatAlertLine(
   const folder = alert.labels['grafana_folder'] ?? '';
 
   if (!trustedFolders.has(folder)) {
-    return formatUntrustedLine(folder, lead);
+    return formatUntrustedLine(lead);
   }
 
   const details = DETAILS.flatMap(([annotation, name]) => {
@@ -48,6 +48,7 @@ export function formatAlertLine(
   ].join(' · ');
 }
 
-export function formatUntrustedLine(folder: string, lead: string): string {
-  return `${lead}, in the Grafana folder ${JSON.stringify(folder)}, which stu-watch doesn't trust, so this line leaves out the rule's text; read the alert in Grafana`;
+// Whoever can edit a folder wrote the rule's name and text, and whoever made it wrote its title.
+export function formatUntrustedLine(lead: string): string {
+  return `${lead}, from a Grafana folder that stu-watch doesn't trust, so this line leaves out the rule's name, folder and text; read the alert in Grafana`;
 }

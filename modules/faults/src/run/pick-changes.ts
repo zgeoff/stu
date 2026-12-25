@@ -14,8 +14,12 @@ export type CheckOutcome =
     }
   | { readonly kind: 'threw'; readonly check: string; readonly reason: string }
 
-  // the check can't look, and another check tells stu why
-  | { readonly kind: 'blind'; readonly check: string };
+  // the check can't look, and another check tells stu why, under the fault key the cause names
+  | {
+      readonly kind: 'blind';
+      readonly check: string;
+      readonly cause: { readonly key: string; readonly reason: string };
+    };
 
 export interface RunFindings {
   readonly outcomes: readonly CheckOutcome[];

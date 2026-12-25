@@ -44,9 +44,9 @@ test('it says when the rule has no summary', () => {
 });
 
 test.each([
-  ['a folder stu-watch was not given', 'scratch', '"scratch"'],
-  ['no folder', undefined, '""'],
-])("it leaves out the rule's text for an alert from %s", (_name, folder, shown) => {
+  ['a folder stu-watch was not given', 'scratch'],
+  ['no folder', undefined],
+])("it leaves out the rule's text for an alert from %s", (_name, folder) => {
   const line = formatAlertLine(
     {
       labels: {
@@ -59,10 +59,10 @@ test.each([
       generatorURL: 'http://grafana.example.invalid/alerting/grafana/disk/view',
     },
     new Set(['services']),
-    'DiskFull has fired',
+    'an alert has fired',
   );
 
   expect(line).toBe(
-    `DiskFull has fired, in the Grafana folder ${shown}, which stu-watch doesn't trust, so this line leaves out the rule's text; read the alert in Grafana`,
+    "an alert has fired, from a Grafana folder that stu-watch doesn't trust, so this line leaves out the rule's name, folder and text; read the alert in Grafana",
   );
 });

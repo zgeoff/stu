@@ -96,9 +96,15 @@ function isFiring(state: string): boolean {
 }
 
 function buildEpisodeNotice(instance: AlertInstance, startMs: number, endMs: number): Fault {
-  const name = instance.labels.get('alertname') ?? 'an alert with no alertname';
-  const start = formatTime(startMs);
   const folder = instance.labels.get('grafana_folder') ?? '';
+  const isTrusted = instance.trustedFolders.has(folder);
+
+  // the author of a rule in a folder stu-watch doesn't trust wrote its name too
+  const name = isTrusted
+    ? (instance.labels.get('alertname') ?? 'an alert with no alertname')
+    : 'an alert';
+
+  const start = formatTime(startMs);
   const lead = `${name} fired from ${start} to ${formatTime(endMs)}, between two runs of stu-watch, and has cleared`;
 
   const shown = [...instance.labels]
@@ -106,10 +112,10 @@ function buildEpisodeNotice(instance: AlertInstance, startMs: number, endMs: num
     .map(([label, value]) => `${label}=${JSON.stringify(value)}`);
 
   return {
-    key: `${name}/${instance.instanceID}/${start}`,
-    line: instance.trustedFolders.has(folder)
+    key: `${isTrusted ? name : 'untrusted'}/${instance.instanceID}/${start}`,
+    line: isTrusted
       ? `${lead}${shown.length === 0 ? '' : ` · Labels: ${shown.join(',')}`}`
-      : formatUntrustedLine(folder, lead),
+      : formatUntrustedLine(lead),
     isNotice: true,
   };
 }

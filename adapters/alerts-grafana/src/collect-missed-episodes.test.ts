@@ -196,6 +196,6 @@ test("it leaves the labels out of an episode from a folder stu-watch doesn't tru
   const [episode] = collectMissedEpisodes(changes, ctx.sinceMs, ctx.trustedFolders);
 
   expect(episode?.line).toBe(
-    'DiskFull fired from 2026-11-17T08:05:00Z to 2026-11-17T08:09:00Z, between two runs of stu-watch, and has cleared, in the Grafana folder "scratch", which stu-watch doesn\'t trust, so this line leaves out the rule\'s text; read the alert in Grafana',
+    "an alert fired from 2026-11-17T08:05:00Z to 2026-11-17T08:09:00Z, between two runs of stu-watch, and has cleared, from a Grafana folder that stu-watch doesn't trust, so this line leaves out the rule's name, folder and text; read the alert in Grafana",
   );
 });

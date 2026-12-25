@@ -964,27 +964,132 @@ test.each([
   },
 );
 
-test('it keeps every fault of a blind check and opens no cannot-run fault', async () => {
+test('it sends a batch of notices full of control characters in a request atc takes', async () => {
+  const ctx = setupTest();
+
+  const notices = Array.from({ length: 50 }, (_, index) => ({
+    key: `n${String(index)}`,
+    line: `\u0001\uD800`.repeat(3000),
+    isNotice: true as const,
+  }));
+
+  await ctx.runAt(
+    '2026-11-17T08:00:00Z',
+    [{ id: 'missed', kind: 'missed' }],
+    { missed: makeStubKind([notices]) },
+    ctx.notifier,
+  );
+
+  const bytes = ctx.notifier.sent.map(
+    (message) => new TextEncoder().encode(JSON.stringify(message)).length,
+  );
+
+  expect(bytes.every((size) => size < 1_048_576)).toBeTrue();
+});
+
+test('it keeps every fault of a blind check and opens no cannot-run fault while another check reports the cause', async () => {
   const ctx = setupTest();
   const fault = { key: 'OwnerThing', line: 'OwnerThing is firing' };
-  const kinds = { owner: makeStubKind([[fault], { isBlind: true }, []]) };
-  const checks = [{ id: 'owner', kind: 'owner' }];
+  const down = { key: 'down', line: 'the source is down' };
+
+  const kinds = {
+    owner: makeStubKind([
+      [fault],
+      { isBlind: true, cause: { key: 'down', reason: 'the source is down' } },
+      [],
+    ]),
+    heartbeat: makeStubKind([[], [down], []]),
+  };
+
+  const checks = [
+    { id: 'owner', kind: 'owner' },
+    { id: 'heartbeat', kind: 'heartbeat' },
+  ];
 
   await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
   await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, ctx.notifier);
 
   expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
     'FAULT owner:OwnerThing: OwnerThing is firing',
+    'FAULT heartbeat:down: the source is down',
   ]);
 
   await ctx.runAt('2026-11-17T08:02:00Z', checks, kinds, ctx.notifier);
 
-  expect(ctx.notifier.sent).toHaveLength(2);
+  expect(ctx.notifier.sent).toHaveLength(4);
+});
+
+test.each([
+  ['no other check is due', 15, []],
+  ['the other check is due and returns no such fault', undefined, [[]]],
+] as const)(
+  'it opens the cannot-run fault of a blind check, with its cause, when %s',
+  async (_name, everyMin, heartbeatAnswers) => {
+    const ctx = setupTest();
+
+    const kinds = {
+      owner: makeStubKind([
+        { isBlind: true, cause: { key: 'down', reason: 'the source is down' } },
+      ]),
+      heartbeat: makeStubKind([...heartbeatAnswers]),
+    };
+
+    const checks = [
+      { id: 'owner', kind: 'owner' },
+      { id: 'heartbeat', kind: 'heartbeat', ...(everyMin === undefined ? {} : { everyMin }) },
+    ];
+
+    ctx.file.state = { faults: {}, lastRun: { heartbeat: '2026-11-17T07:59:00.000Z' } };
+
+    await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+
+    expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+      'FAULT owner: cannot run: the source is down',
+    ]);
+  },
+);
+
+test('it keeps a blind check quiet while a check that was not due holds the cause open', async () => {
+  const ctx = setupTest();
+
+  const kinds = {
+    owner: makeStubKind([{ isBlind: true, cause: { key: 'down', reason: 'the source is down' } }]),
+    heartbeat: makeStubKind([]),
+  };
+
+  const checks = [
+    { id: 'owner', kind: 'owner' },
+    { id: 'heartbeat', kind: 'heartbeat', everyMin: 15 },
+  ];
+
+  ctx.file.state = {
+    faults: {
+      'heartbeat:down': {
+        check: 'heartbeat',
+        line: 'the source is down',
+        since: '2026-11-17T07:59:00.000Z',
+        owed: null,
+        sendKey: null,
+      },
+    },
+    lastRun: { heartbeat: '2026-11-17T07:59:00.000Z' },
+  };
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent).toStrictEqual([]);
 });
 
 test('it gives a kind the time of the last run that returned its faults, past runs that threw or ran blind', async () => {
   const ctx = setupTest();
-  const kind = makeStubKind([[], new Error('no answer'), { isBlind: true }, []]);
+
+  const kind = makeStubKind([
+    [],
+    new Error('no answer'),
+    { isBlind: true, cause: { key: 'down', reason: 'the source is down' } },
+    [],
+  ]);
+
   const checks = [{ id: 'missed', kind: 'missed' }];
 
   for (const minute of ['00', '01', '02', '03']) {

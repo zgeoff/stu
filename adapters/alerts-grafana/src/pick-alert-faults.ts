@@ -29,11 +29,11 @@ export function pickAlertFaults(
       alerts
         .filter((alert) => watch === 'owner' || alert.labels['alertname'] !== 'Heartbeat')
         .map((alert) => ({
-          key: formatInstanceKey(alert),
+          key: formatInstanceKey(alert, times.trustedFolders),
           line: formatAlertLine(
             alert,
             times.trustedFolders,
-            `${getAlertName(alert)} has fired since ${alert.startsAt}`,
+            `${getAlertName(alert, times.trustedFolders)} has fired since ${alert.startsAt}`,
           ),
         })),
     )
@@ -41,11 +41,11 @@ export function pickAlertFaults(
       alerts
         .filter((alert) => times.atMs - toStartMs(alert) > BACKSTOP_AFTER_MS)
         .map((alert) => ({
-          key: formatInstanceKey(alert),
+          key: formatInstanceKey(alert, times.trustedFolders),
           line: formatAlertLine(
             alert,
             times.trustedFolders,
-            `${getAlertName(alert)} has fired for over 6 hours, since ${alert.startsAt}, and no agent has cleared it`,
+            `${getAlertName(alert, times.trustedFolders)} has fired for over 6 hours, since ${alert.startsAt}, and no agent has cleared it`,
           ),
         })),
     )
@@ -53,11 +53,11 @@ export function pickAlertFaults(
       alerts
         .filter((alert) => times.startedAfterMs === null || toStartMs(alert) > times.startedAfterMs)
         .map((alert) => ({
-          key: `${formatInstanceKey(alert)}/${alert.startsAt}`,
+          key: `${formatInstanceKey(alert, times.trustedFolders)}/${alert.startsAt}`,
           line: formatAlertLine(
             alert,
             times.trustedFolders,
-            `${getAlertName(alert)} started firing at ${alert.startsAt}`,
+            `${getAlertName(alert, times.trustedFolders)} started firing at ${alert.startsAt}`,
           ),
           isNotice: true as const,
         })),
@@ -66,11 +66,20 @@ export function pickAlertFaults(
 }
 
 // Grafana's fingerprint names the instance, so two instances of one rule are two faults.
-function formatInstanceKey(alert: GrafanaAlert): string {
-  return `${getAlertName(alert)}/${alert.fingerprint}`;
+function formatInstanceKey(alert: GrafanaAlert, trustedFolders: ReadonlySet<string>): string {
+  return `${isTrusted(alert, trustedFolders) ? getAlertName(alert, trustedFolders) : 'untrusted'}/${alert.fingerprint}`;
 }
 
-function getAlertName(alert: GrafanaAlert): string {
+function isTrusted(alert: GrafanaAlert, trustedFolders: ReadonlySet<string>): boolean {
+  return trustedFolders.has(alert.labels['grafana_folder'] ?? '');
+}
+
+// The author of a rule in a folder stu-watch doesn't trust wrote its name too.
+function getAlertName(alert: GrafanaAlert, trustedFolders: ReadonlySet<string>): string {
+  if (!isTrusted(alert, trustedFolders)) {
+    return 'an alert';
+  }
+
   return alert.labels['alertname'] ?? 'an alert with no alertname';
 }
 

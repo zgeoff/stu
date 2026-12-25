@@ -1,7 +1,8 @@
-import type { BlindRun, Fault, FetchHTTP, Kind, KindContext, KindResult } from '@stu/model';
+import type { Fault, FetchHTTP, Kind, KindContext, KindResult } from '@stu/model';
 import { match } from 'ts-pattern';
 import { z } from 'zod';
 import { collectMissedEpisodes } from './collect-missed-episodes.ts';
+import { GRAFANA_DOWN_KEY } from './constants.ts';
 import { readAlertList } from './grafana/read-alert-list.ts';
 import { readStateChanges } from './grafana/read-state-changes.ts';
 import { pickAlertFaults } from './pick-alert-faults.ts';
@@ -30,7 +31,6 @@ export interface GrafanaAlertsPorts {
 // Grafana hands an alert to its alert list a few seconds after the evaluation it stamps, so an alert
 // that started just before the last run may have been out of sight then.
 const WRITE_LAG_MS = 30_000;
-const BLIND: BlindRun = { isBlind: true };
 
 export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
   const reads = new Map<string, Promise<GrafanaRead<GrafanaAlert[]>>>();
@@ -96,7 +96,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
               trustedFolders,
             }),
           )
-          .with({ kind: 'unread' }, () => BLIND)
+          .with({ kind: 'unread' }, (unread) => buildBlindRun(unread.reason))
           .exhaustive();
       })
       .exhaustive();
@@ -182,11 +182,16 @@ async function readMissedFaults(
 function pickBlindOrThrow(reason: string, list: GrafanaRead<readonly GrafanaAlert[]>): KindResult {
   return match(list)
     .returnType<KindResult>()
-    .with({ kind: 'unread' }, () => BLIND)
+    .with({ kind: 'unread' }, () => buildBlindRun(reason))
     .with({ kind: 'read' }, () => {
       throw new Error(reason);
     })
     .exhaustive();
+}
+
+// The heartbeat check reports a read of the alert list that fails under this key.
+function buildBlindRun(reason: string): KindResult {
+  return { isBlind: true, cause: { key: GRAFANA_DOWN_KEY, reason } };
 }
 
 function buildCutNotice(sinceMs: number): Fault {

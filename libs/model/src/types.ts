@@ -24,6 +24,10 @@ export interface UnseenFault {
 // the source it reads as down. Every fault of the check stays as it is, and nothing opens.
 export interface BlindRun {
   readonly isBlind: true;
+
+  // the fault key the other check reports the cause under, and the reason the check gives stu when
+  // no other check holds that fault, such as a heartbeat check that wasn't due
+  readonly cause: { readonly key: string; readonly reason: string };
 }
 
 export type KindResult = readonly (Fault | UnseenFault)[] | BlindRun;
