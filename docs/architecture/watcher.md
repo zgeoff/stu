@@ -203,12 +203,12 @@ message, an open fault owes nothing, and a clearing fault owes stu its recovery.
 takes moves the fault on, and a send that fails leaves the fault owing it, so the next run sends it
 again.
 
-Outside a long silence, a run first resends what earlier runs still owe, each open ahead of each
-recovery, then decides what changed. A fault that still owes a send after that resend is left as it
-is. So a fault whose open stu may not have yet keeps owing the open, even when it clears: the open
-may have reached stu with its reply lost, and a recovery for an open stu never got would confuse it.
-Once atc takes the open, the recovery follows. A fault that comes back after its recovery was sent
-opens again, with a new open time.
+Outside a long silence, a run first resends what earlier runs still owe, with all the opens ahead of
+any recovery, then decides what changed. A fault that still owes a send after that resend is left as
+it is. So a fault whose open stu may not have yet keeps owing the open, even when it clears: the
+open may have reached stu with its reply lost, and a recovery for an open stu never got would
+confuse it. Once atc takes the open, the recovery follows. A fault that comes back after its
+recovery was sent opens again, with a new open time.
 
 ## Notices
 
@@ -230,28 +230,29 @@ message owed. The summary lists each open fault once, and its last part says tha
 doesn't list had cleared. A fault that came and went before a part listed it gets no message of its
 own.
 
-The summary goes out in parts, each the size of a notice batch, one at a time. The reported file
-holds the text and the key of the part being sent, saved before its first try. A part whose reply
+The summary goes out one part at a time, each the size of a notice batch. The run saves the text and
+the key of the part being sent in the reported file before the part's first try. A part whose reply
 was lost may have reached stu, so the next run resends it unchanged, even when its faults have
-changed since, and atc drops the repeat. Each part gives the time it was built, because it can reach
-stu much later. The file also holds the keys of the faults in the parts atc took. The next part
-lists only faults that no part listed before, so stu never hears of one twice, and faults that keep
-changing never hold back a fault that stu hasn't heard of.
+changed since, and atc drops the repeat. The file also holds the keys of the faults in the parts atc
+took. The next part lists only faults that no part listed before, so stu never hears of one twice,
+and faults that keep changing never hold back a fault that stu hasn't heard of.
 
 A listed fault that clears owes its recovery, which goes out once atc has taken the whole summary.
 Sent any earlier, it could reach stu before the part that says the fault is broken. The summary
 leaves out notices, which stay owed, and the run sends them ahead of the summary, so a summary of
 many parts never uses up the run's sends before them.
 
-A silence starts at the first send that fails, and ends when atc takes a message, or, when the
-silence owes a summary, when atc takes its last part and no fault is left to list. The reported file
-holds its start and the summary's send key, so the summary stays owed until atc takes it, even when
-every fault has cleared. A check that last ran an hour ago or more and is a few minutes late starts
-a silence too. That silence sends its summary only when a fault opened or cleared since.
+A silence starts at the first send that fails. A silence that owes no summary ends when atc takes a
+message. A silence that owes one ends when atc takes the summary's last part and no fault is left to
+list. The reported file holds the silence's start and the summary's send key, so the summary stays
+owed until atc takes it, even when every fault has cleared. A check that last ran an hour ago or
+more and is a few minutes late starts a silence too. That silence sends its summary only when a
+fault opened or cleared since.
 
 Every send key a fault owes is in the file before its first try, and the run saves the file again
 after each send that atc takes. A run killed between a send and its save leaves the send owed, and
-the next run's resend settles it, as the next section describes.
+the next run's resend settles it, as [Sending each change once](#sending-each-change-once)
+describes.
 
 ## The watcher's own files
 
@@ -292,10 +293,10 @@ the watcher has nowhere to remember that it sent the message.
 ## Sending each change once
 
 Every owed send carries an idempotency key, made from the fault key, the kind of send and the time
-the fault opened, or for a part of a summary from the time of the run that first owed the summary
-and the part's text. The engine stores the key in the reported file before the first try. atc runs a
-key once and answers a repeat with the first send's message, so a resend of a message that reached
-stu adds nothing.
+the fault opened. The key for a part of a summary is made instead from the time of the run that
+first owed the summary and the part's text. The engine stores the key in the reported file before
+the first try. atc runs a key once and answers a repeat with the first send's message, so a resend
+of a message that reached stu adds nothing.
 
 atc refuses to run a key again in these cases:
 

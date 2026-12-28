@@ -5,6 +5,10 @@ import { collectUntoldFaults } from '../state/collect-untold-faults.ts';
 import type { FaultEntry } from '../state/collect-untold-faults.ts';
 import { pickMessageBatches } from './pick-message-batches.ts';
 
+// The summary replaces the recovery of a fault that came back before a part listed it, so each part
+// tells stu how to see that recovery.
+const CAME_BACK = 'A fault you heard of before its start time here had cleared and come back.';
+
 // The file with the summary's next part in it, ready to send. A part atc hasn't taken stays as it is,
 // because atc may have taken it with its reply lost, and drops a repeat only under the same key and
 // text. The text gives its time, because the part can reach stu long after it was built.
@@ -24,18 +28,18 @@ export function pickSummaryPart(reported: Reported, at: string): Reported {
 
   const lead = isLast
     ? `${formatCleared(silence, at)} ${formatBroken(silence, listed.length)}`
-    : `Broken at ${at}, with more of this summary to follow:`;
+    : `More of this summary follows. ${CAME_BACK} Broken at ${at}:`;
 
   const text = [
     `SUMMARY you may have missed messages from stu-watch since ${silence.since}. ${lead}`,
     ...listed.map((entry) => formatFaultLine(entry)),
   ].join('\n');
 
-  const hash = createHash('sha256').update(text).digest('hex').slice(0, 16);
+  const hash = createHash('sha256').update(`${silence.sendKey}\n${text}`).digest('hex');
 
   const pending: SummaryPart = {
     text,
-    sendKey: `${silence.sendKey}/${hash}`,
+    sendKey: `stu-watch:${hash.slice(0, 32)}`,
     faults: listed.map(([key]) => key),
     isLast,
   };
@@ -69,7 +73,7 @@ function formatCleared(silence: Silence, at: string): string {
 
 function formatBroken(silence: Silence, listedCount: number): string {
   if (listedCount > 0) {
-    return 'Broken then:';
+    return `${CAME_BACK} Broken then:`;
   }
 
   return (silence.faultsTold ?? []).length === 0

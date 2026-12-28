@@ -200,7 +200,7 @@ const SUMMARY: OwedSend = {
 
 // Sends each owed notice, then the summary part by part until atc doesn't take one. Notices go first,
 // so a summary of many parts can't use up the run's send window before them. Resolves the keys of the
-// notices it tried.
+// notices still owed, which it tried already.
 async function runSummary(
   run: WatchRun,
   ledger: Ledger,
@@ -209,11 +209,11 @@ async function runSummary(
 ): Promise<string[]> {
   await writeChanges(run, ledger, pickSummaryState(ledger.state, findings, silentSince));
 
-  const noticeKeys = collectOwedSendKeys(ledger.state, ['open']);
-
-  for (const sendKey of noticeKeys) {
+  for (const sendKey of collectOwedSendKeys(ledger.state, ['open'])) {
     await writeOwedMessage(run, ledger, buildFaultSend(ledger.state, sendKey));
   }
+
+  const triedKeys = collectOwedSendKeys(ledger.state, ['open']);
 
   while (isSummaryOwed(ledger.state)) {
     await writeChanges(run, ledger, pickSummaryPart(ledger.state, formatRunTime(run)));
@@ -224,7 +224,7 @@ async function runSummary(
     }
   }
 
-  return noticeKeys;
+  return triedKeys;
 }
 
 async function writeChanges(run: WatchRun, ledger: Ledger, next: Reported): Promise<void> {
