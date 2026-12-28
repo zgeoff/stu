@@ -1087,10 +1087,51 @@ test('it sends a part of a summary again when its faults changed after atc took 
   await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, next);
 
   expect(next.sent.map((message) => message.text.includes('- disk:f1 '))).toStrictEqual([
-    true,
     false,
+    true,
   ]);
 });
+
+test.each<[string, (index: number) => boolean, number]>([
+  ['the number of parts grows', () => true, 120],
+  ['a fault of a taken part clears', (index) => index !== 0, 60],
+])(
+  'it sends the faults of a summary stu has not heard of first when %s',
+  async (_name, isStillOpen, floodSize) => {
+    const ctx = setupTest();
+
+    const flood = Array.from({ length: 120 }, (_, index) => ({
+      key: `f${String(index)}`,
+      line: 'down',
+    }));
+
+    const home = { key: '/home', line: '/home is 95% full' };
+    const before = [...flood.slice(0, 60), home];
+    const after = [...flood.slice(0, floodSize).filter((_, index) => isStillOpen(index)), home];
+    const kinds = { disk: makeStubKind([before, before, after]) };
+    const checks = [{ id: 'disk', kind: 'disk' }];
+
+    await ctx.runAt(
+      '2026-11-17T08:00:00Z',
+      checks,
+      kinds,
+      buildStubNotifier([{ kind: 'failed', reason: 'atc down' }]),
+    );
+
+    await ctx.runAt(
+      '2026-11-17T09:30:00Z',
+      checks,
+      kinds,
+      buildStubNotifier([{ kind: 'sent' }, { kind: 'failed', reason: 'atc down' }]),
+    );
+
+    const next = buildStubNotifier([{ kind: 'sent' }, { kind: 'failed', reason: 'atc down' }]);
+
+    await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, next);
+
+    expect(next.sent[0]?.text).toInclude('- disk:/home ');
+  },
+);
 
 test('it keeps every fault of a blind check and opens no cannot-run fault while another check reports the cause', async () => {
   const ctx = setupTest();

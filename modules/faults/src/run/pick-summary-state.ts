@@ -23,11 +23,9 @@ export function pickSummaryState(
   return {
     ...pickLatestLines(dropOwedMessages(next), findings),
     silence: {
+      ...reported.silence,
       since,
       sendKey: reported.silence?.sendKey ?? buildSendKey('stu-watch', 'summary', findings.at),
-      ...(reported.silence?.partsTaken === undefined
-        ? {}
-        : { partsTaken: reported.silence.partsTaken }),
     },
   };
 }

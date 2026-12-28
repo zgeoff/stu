@@ -16,6 +16,7 @@ import { findLongSilence } from './run/find-long-silence.ts';
 import { formatFaultMessage } from './run/format-fault-message.ts';
 import { formatNoticeMessage } from './run/format-notice-message.ts';
 import { formatSummaryMessages } from './run/format-summary-messages.ts';
+import type { SummaryPart } from './run/format-summary-messages.ts';
 import { isDue } from './run/is-due.ts';
 import { pickChanges } from './run/pick-changes.ts';
 import type { CheckOutcome, RunFindings } from './run/pick-changes.ts';
@@ -274,28 +275,41 @@ const SUMMARY: OwedSend = {
   // sends only the parts atc hasn't taken.
   buildMessages: (reported) => {
     const summary = requireSummaryKey(reported.silence);
-    const texts = formatSummaryMessages(reported, summary.since);
 
-    return texts
-      .map((text) => ({
-        text,
-        idempotencyKey: texts.length === 1 ? summary.sendKey : buildPartKey(summary.sendKey, text),
-      }))
-      .filter((message) => !summary.partsTaken.includes(message.idempotencyKey));
+    const owed = buildSummaryMessages(reported).filter(
+      (part) => !summary.partsTaken.includes(part.idempotencyKey),
+    );
+
+    // Faults that keep changing would otherwise use up each run's send window before the parts with
+    // faults stu hasn't heard of.
+    return [...owed.filter((part) => !part.isTold), ...owed.filter((part) => part.isTold)].map(
+      (part) => ({ text: part.text, idempotencyKey: part.idempotencyKey }),
+    );
   },
   noteTaken: (reported, takenKeys) => {
+    if (takenKeys.length === 0) {
+      return reported;
+    }
+
     const summary = requireSummaryKey(reported.silence);
 
-    return takenKeys.length === 0
-      ? reported
-      : {
-          ...reported,
-          silence: {
-            since: summary.since,
-            sendKey: summary.sendKey,
-            partsTaken: [...summary.partsTaken, ...takenKeys],
-          },
-        };
+    const told = buildSummaryMessages(reported)
+      .filter((part) => takenKeys.includes(part.idempotencyKey))
+      .flatMap((part) => part.faultKeys);
+
+    const stillOpen = summary.faultsTold.filter(
+      (key) => !told.includes(key) && findOwn(reported.faults, key) !== undefined,
+    );
+
+    return {
+      ...reported,
+      silence: {
+        since: summary.since,
+        sendKey: summary.sendKey,
+        partsTaken: [...summary.partsTaken, ...takenKeys],
+        faultsTold: [...stillOpen, ...told],
+      },
+    };
   },
   pickStep: pickSummaryStep,
 };
@@ -305,6 +319,20 @@ function buildRunSend(reported: Reported, send: RunSend): OwedSend {
     .with({ kind: 'summary' }, () => SUMMARY)
     .with({ kind: 'owed' }, (owed) => buildFaultSend(reported, owed.sendKey))
     .exhaustive();
+}
+
+interface SummaryMessage extends OwedMessage, SummaryPart {}
+
+function buildSummaryMessages(reported: Reported): SummaryMessage[] {
+  const summary = requireSummaryKey(reported.silence);
+  const parts = formatSummaryMessages(reported, summary.since, summary.faultsTold);
+
+  return parts.map((part) => ({
+    text: part.text,
+    faultKeys: part.faultKeys,
+    isTold: part.isTold,
+    idempotencyKey: parts.length === 1 ? summary.sendKey : buildPartKey(summary.sendKey, part.text),
+  }));
 }
 
 function buildPartKey(sendKey: string, text: string): string {

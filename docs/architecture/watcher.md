@@ -217,10 +217,11 @@ fired and cleared, and has nothing to recover from. The notices that one check o
 share one send key, so stu gets one `NOTICE` message that lists them. A run that opens more notices
 than one message holds splits them into batches, each under its own send key, because atc refuses a
 request past a fixed size. The engine cuts each line a kind returns to a fixed length, and a batch
-holds a fixed number of lines and characters, so a batch stays under that size. A fault key isn't
-cut, so only a key that alone passes the size can make a message atc refuses. A notice stays in the
-reported file, silent, while its check keeps returning it, and leaves with no message once the check
-stops. A notice whose message atc hasn't taken stays owed, even after its check stops returning it.
+holds a fixed number of lines and characters, so a batch of notices stays under that size. A fault's
+message and a summary also hold fault keys, which the engine doesn't cut, so a very long key can
+still make a message that atc refuses. A notice stays in the reported file, silent, while its check
+keeps returning it, and leaves with no message once the check stops. A notice whose message atc
+hasn't taken stays owed, even after its check stops returning it.
 
 ## After a long silence
 
@@ -230,8 +231,11 @@ cleared. A fault that came and went in the silence gets no message of its own. T
 in parts, each the size of a notice batch, and counts as taken only once atc takes every part. Each
 part's key holds a hash of its text, and the reported file holds the keys of the parts atc took, so
 a run that atc stops partway leaves the next run only the parts still owed, and a part whose faults
-changed goes out again. The summary leaves out notices, which stay owed, and the run sends them
-ahead of the summary, so a summary of many parts never uses up the run's sends before them.
+changed goes out again. The file also holds the keys of the faults in those parts. The next run puts
+the other faults in parts of their own and sends those first, so faults that keep changing never
+hold back a fault that stu hasn't heard of. The summary leaves out notices, which stay owed, and the
+run sends them ahead of the summary, so a summary of many parts never uses up the run's sends before
+them.
 
 A silence starts at the first send that fails, and ends when atc takes a message, or, when the
 silence owes a summary, when atc takes the summary. The reported file holds its start and the

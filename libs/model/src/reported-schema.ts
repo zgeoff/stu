@@ -25,7 +25,7 @@ export type ReportedFault = z.output<typeof REPORTED_FAULT_SCHEMA>;
 // The format the watcher writes. A file with no version comes from a watcher before notices and
 // lastSeen, and reads as this format with neither: each is optional in both.
 export const REPORTED_VERSION = 2;
-const SEND_KEYS_SCHEMA = z.array(z.string().min(1));
+const KEYS_SCHEMA = z.array(z.string().min(1));
 
 // What the watcher has told stu, and no more than stops a repeat. The version stays in the file.
 export const REPORTED_SCHEMA = z
@@ -43,13 +43,17 @@ export const REPORTED_SCHEMA = z
     lastSeen: z.record(z.string(), z.iso.datetime().nullable()).optional(),
 
     // Present while atc takes no message, with the ISO time that began. The send key is the summary's,
-    // and null until the silence is long enough to owe stu one. partsTaken holds the keys of the
-    // summary's parts that atc took, so a later run sends only the rest.
+    // and null until the silence is long enough to owe stu one.
     silence: z
       .object({
         since: z.iso.datetime(),
         sendKey: z.string().min(1).nullable(),
-        partsTaken: SEND_KEYS_SCHEMA.optional(),
+
+        // the send keys of the summary's parts that atc took, so a later run sends only the rest
+        partsTaken: KEYS_SCHEMA.optional(),
+
+        // the keys of the faults in those parts, so a later run sends the other faults first
+        faultsTold: KEYS_SCHEMA.optional(),
       })
       .optional(),
   })

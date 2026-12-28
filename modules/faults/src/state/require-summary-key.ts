@@ -5,6 +5,7 @@ export interface OwedSummary {
   readonly since: string;
   readonly sendKey: string;
   readonly partsTaken: readonly string[];
+  readonly faultsTold: readonly string[];
 }
 
 export function requireSummaryKey(silence: Reported['silence']): OwedSummary {
@@ -14,5 +15,6 @@ export function requireSummaryKey(silence: Reported['silence']): OwedSummary {
     since: silence.since,
     sendKey: silence.sendKey,
     partsTaken: silence.partsTaken ?? [],
+    faultsTold: silence.faultsTold ?? [],
   };
 }

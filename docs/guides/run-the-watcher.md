@@ -118,14 +118,16 @@ alert, and stu hears of no production fault.
    Expect: one UID. When the command prints nothing, the rule is missing from that folder, and the
    `heartbeat` check reports it missing.
 
-4. Check that no other folder with rules shares the `alert-path` folder's title:
+4. Check that the title `alert-path`, which the watcher selects alerts by, belongs to that folder
+   alone:
 
    ```bash
-   curl -s -H "Authorization: Bearer $grafana_token" '<grafana_url>/api/prometheus/grafana/api/v1/rules?limit_alerts=0' | jq '[.data.groups[] | select(.file == "alert-path") | .folderUid] | unique | length'
+   curl -s -H "Authorization: Bearer $grafana_token" '<grafana_url>/api/prometheus/grafana/api/v1/rules?limit_alerts=0' | jq -r '[.data.groups[] | select(.file == "alert-path") | .folderUid] | unique | .[]'
    ```
 
-   Expect: `1`. A higher count means another folder took the title, which hides the `Heartbeat` from
-   every check. Rename or remove the other folder before you go on.
+   Expect: one line, the same `<alert_path_folder_uid>` as in step 3. Any other UID is a folder that
+   took the title, which hides the `Heartbeat` from every check. Rename or remove that folder. When
+   your folder's UID is missing, give the folder the title `alert-path` again.
 
 5. Read the `Heartbeat` alert as the watcher reads it: firing, not silenced, not inhibited, and from
    that rule:

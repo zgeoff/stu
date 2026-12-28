@@ -1,6 +1,6 @@
-// atc refuses a request past a mebibyte, so the lines of one message, such as one check's notices or
-// a summary's faults, share it only up to these limits. A clipped character takes at most three bytes
-// in JSON, so a batch stays under 800,000 bytes, unless one line alone passes the limit.
+// atc refuses a request past a mebibyte, so the lines of one message share it only up to these limits.
+// A clipped character takes at most three bytes in JSON, so a batch of clipped lines stays under
+// 800,000 bytes. A summary's line holds a fault key too, which nothing clips.
 const LINES_PER_MESSAGE = 50;
 const CHARS_PER_MESSAGE = 256_000;
 
