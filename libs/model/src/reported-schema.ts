@@ -27,6 +27,20 @@ export type ReportedFault = z.output<typeof REPORTED_FAULT_SCHEMA>;
 export const REPORTED_VERSION = 2;
 const KEYS_SCHEMA = z.array(z.string().min(1));
 
+// One message of a summary, saved before its first send and resent as it is until atc takes it.
+const SUMMARY_PART_SCHEMA = z.object({
+  text: z.string().min(1),
+  sendKey: z.string().min(1),
+
+  // the keys of the faults the text lists
+  faults: KEYS_SCHEMA,
+
+  // true: the text says that every fault the summary doesn't list has cleared
+  isLast: z.boolean(),
+});
+
+export type SummaryPart = z.output<typeof SUMMARY_PART_SCHEMA>;
+
 // What the watcher has told stu, and no more than stops a repeat. The version stays in the file.
 export const REPORTED_SCHEMA = z
   .object({
@@ -49,11 +63,15 @@ export const REPORTED_SCHEMA = z
         since: z.iso.datetime(),
         sendKey: z.string().min(1).nullable(),
 
-        // the send keys of the summary's parts that atc took, so a later run sends only the rest
+        // the keys of the faults in the parts atc took, so no later part lists them again
+        faultsTold: KEYS_SCHEMA.optional(),
+
+        // Present in a summary that an earlier version began. That version could lose a listed fault
+        // from this file, so the last part names each fault still told as open.
         partsTaken: KEYS_SCHEMA.optional(),
 
-        // the keys of the faults in those parts, so a later run sends the other faults first
-        faultsTold: KEYS_SCHEMA.optional(),
+        // the part that atc hasn't taken, or that it took with its reply lost
+        pending: SUMMARY_PART_SCHEMA.optional(),
       })
       .optional(),
   })

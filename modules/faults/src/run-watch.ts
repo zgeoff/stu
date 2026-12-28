@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type {
   CheckConfig,
   KindContext,
@@ -15,22 +14,18 @@ import { findOwn } from './find-own.ts';
 import { findLongSilence } from './run/find-long-silence.ts';
 import { formatFaultMessage } from './run/format-fault-message.ts';
 import { formatNoticeMessage } from './run/format-notice-message.ts';
-import { formatSummaryMessages } from './run/format-summary-messages.ts';
-import type { SummaryPart } from './run/format-summary-messages.ts';
 import { isDue } from './run/is-due.ts';
 import { pickChanges } from './run/pick-changes.ts';
 import type { CheckOutcome, RunFindings } from './run/pick-changes.ts';
 import { pickReportedBlinds } from './run/pick-reported-blinds.ts';
 import { pickSendStep } from './run/pick-send-step.ts';
 import type { SendStep } from './run/pick-send-step.ts';
-import { pickSummaryRunSends } from './run/pick-summary-run-sends.ts';
-import type { RunSend } from './run/pick-summary-run-sends.ts';
+import { pickSummaryPart } from './run/pick-summary-part.ts';
 import { pickSummaryState } from './run/pick-summary-state.ts';
 import { pickSummaryStep } from './run/pick-summary-step.ts';
 import { collectOwedSendKeys } from './state/collect-owed-send-keys.ts';
 import { moveSilence } from './state/move-silence.ts';
 import { pickLastSeen } from './state/pick-last-seen.ts';
-import { requireSummaryKey } from './state/require-summary-key.ts';
 
 export interface WatchRun {
   readonly checks: readonly CheckConfig[];
@@ -77,17 +72,18 @@ export async function runWatch(run: WatchRun): Promise<WatchResult> {
   const findings: RunFindings = { outcomes, checkIDs, at: formatRunTime(run) };
   const silentSince = findLongSilence(run.state, run.checks, run.at.epochMilliseconds);
 
-  if (silentSince !== null) {
-    await writeChanges(run, ledger, pickSummaryState(run.state, findings, silentSince));
+  const triedKeys =
+    silentSince === null ? [] : await runSummary(run, ledger, findings, silentSince);
 
-    for (const send of pickSummaryRunSends(ledger.state)) {
-      await writeOwedMessage(run, ledger, buildRunSend(ledger.state, send));
-    }
-
+  // a recovery waits for the whole summary, so it never reaches stu before the part that lists its
+  // fault as broken
+  if (isSummaryOwed(ledger.state)) {
     return ledger;
   }
 
-  for (const sendKey of collectOwedSendKeys(run.state)) {
+  for (const sendKey of collectOwedSendKeys(ledger.state).filter(
+    (owed) => !triedKeys.includes(owed),
+  )) {
     await writeOwedMessage(run, ledger, buildFaultSend(ledger.state, sendKey));
   }
 
@@ -182,24 +178,61 @@ function formatRunTime(run: WatchRun): string {
   return run.at.toString({ smallestUnit: 'millisecond' });
 }
 
+interface OwedSend {
+  // names the send when it fails
+  readonly key: string;
+
+  readonly buildMessage: (reported: Reported) => OwedMessage;
+  readonly pickStep: (reported: Reported, outcome: SendOutcome, triesLeft: number) => SendStep;
+}
+
+const SUMMARY: OwedSend = {
+  key: 'summary',
+  buildMessage: (reported) => {
+    const pending = reported.silence?.pending;
+
+    invariant(pending !== undefined, 'the summary has no part to send');
+
+    return { text: pending.text, idempotencyKey: pending.sendKey };
+  },
+  pickStep: pickSummaryStep,
+};
+
+// Sends each owed notice, then the summary part by part until atc doesn't take one. Notices go first,
+// so a summary of many parts can't use up the run's send window before them. Resolves the keys of the
+// notices it tried.
+async function runSummary(
+  run: WatchRun,
+  ledger: Ledger,
+  findings: RunFindings,
+  silentSince: string,
+): Promise<string[]> {
+  await writeChanges(run, ledger, pickSummaryState(ledger.state, findings, silentSince));
+
+  const noticeKeys = collectOwedSendKeys(ledger.state, ['open']);
+
+  for (const sendKey of noticeKeys) {
+    await writeOwedMessage(run, ledger, buildFaultSend(ledger.state, sendKey));
+  }
+
+  while (isSummaryOwed(ledger.state)) {
+    await writeChanges(run, ledger, pickSummaryPart(ledger.state, formatRunTime(run)));
+    await writeOwedMessage(run, ledger, SUMMARY);
+
+    if (ledger.state.silence?.pending !== undefined) {
+      break;
+    }
+  }
+
+  return noticeKeys;
+}
+
 async function writeChanges(run: WatchRun, ledger: Ledger, next: Reported): Promise<void> {
   if (JSON.stringify(next) !== JSON.stringify(ledger.state)) {
     ledger.state = next;
 
     await run.writeReported(next);
   }
-}
-
-interface OwedSend {
-  // names the send when it fails
-  readonly key: string;
-
-  // one or more, sent in order; the send counts as taken once atc takes each
-  readonly buildMessages: (reported: Reported) => OwedMessage[];
-
-  // the file after atc took the messages with these keys, whatever the send came to
-  readonly noteTaken: (reported: Reported, takenKeys: readonly string[]) => Reported;
-  readonly pickStep: (reported: Reported, outcome: SendOutcome, triesLeft: number) => SendStep;
 }
 
 const MAX_TRIES = 2;
@@ -212,11 +245,7 @@ async function writeOwedMessage(
   owed: OwedSend,
   triesLeft = MAX_TRIES,
 ): Promise<void> {
-  const round = await sendInOrder(run.notifier, owed.buildMessages(ledger.state));
-
-  const outcome = round.outcome;
-
-  await writeChanges(run, ledger, owed.noteTaken(ledger.state, round.takenKeys));
+  const outcome = await run.notifier.send(owed.buildMessage(ledger.state));
 
   await match(owed.pickStep(ledger.state, outcome, triesLeft))
     .with({ kind: 'sent' }, async (sent) => {
@@ -241,104 +270,6 @@ async function writeOwedMessage(
     .exhaustive();
 }
 
-interface SendRound {
-  readonly outcome: SendOutcome;
-  readonly takenKeys: readonly string[];
-}
-
-// The first outcome that atc didn't take, which ends the send, or sent once atc takes each message,
-// with the keys of the messages atc took before it.
-async function sendInOrder(
-  notifier: Notifier,
-  messages: readonly OwedMessage[],
-): Promise<SendRound> {
-  const takenKeys: string[] = [];
-
-  for (const message of messages) {
-    const outcome = await notifier.send(message);
-
-    if (outcome.kind !== 'sent') {
-      return { outcome, takenKeys };
-    }
-
-    takenKeys.push(message.idempotencyKey);
-  }
-
-  return { outcome: { kind: 'sent' }, takenKeys };
-}
-
-const SUMMARY: OwedSend = {
-  key: 'summary',
-
-  // A summary of one part keeps the summary's key. Each part of a longer one takes a key from it and
-  // a hash of its text, so a part whose faults changed since atc took it goes out again, and a run
-  // sends only the parts atc hasn't taken.
-  buildMessages: (reported) => {
-    const summary = requireSummaryKey(reported.silence);
-
-    const owed = buildSummaryMessages(reported).filter(
-      (part) => !summary.partsTaken.includes(part.idempotencyKey),
-    );
-
-    // Faults that keep changing would otherwise use up each run's send window before the parts with
-    // faults stu hasn't heard of.
-    return [...owed.filter((part) => !part.isTold), ...owed.filter((part) => part.isTold)].map(
-      (part) => ({ text: part.text, idempotencyKey: part.idempotencyKey }),
-    );
-  },
-  noteTaken: (reported, takenKeys) => {
-    if (takenKeys.length === 0) {
-      return reported;
-    }
-
-    const summary = requireSummaryKey(reported.silence);
-
-    const told = buildSummaryMessages(reported)
-      .filter((part) => takenKeys.includes(part.idempotencyKey))
-      .flatMap((part) => part.faultKeys);
-
-    const stillOpen = summary.faultsTold.filter(
-      (key) => !told.includes(key) && findOwn(reported.faults, key) !== undefined,
-    );
-
-    return {
-      ...reported,
-      silence: {
-        since: summary.since,
-        sendKey: summary.sendKey,
-        partsTaken: [...summary.partsTaken, ...takenKeys],
-        faultsTold: [...stillOpen, ...told],
-      },
-    };
-  },
-  pickStep: pickSummaryStep,
-};
-
-function buildRunSend(reported: Reported, send: RunSend): OwedSend {
-  return match(send)
-    .with({ kind: 'summary' }, () => SUMMARY)
-    .with({ kind: 'owed' }, (owed) => buildFaultSend(reported, owed.sendKey))
-    .exhaustive();
-}
-
-interface SummaryMessage extends OwedMessage, SummaryPart {}
-
-function buildSummaryMessages(reported: Reported): SummaryMessage[] {
-  const summary = requireSummaryKey(reported.silence);
-  const parts = formatSummaryMessages(reported, summary.since, summary.faultsTold);
-
-  return parts.map((part) => ({
-    text: part.text,
-    faultKeys: part.faultKeys,
-    isTold: part.isTold,
-    idempotencyKey: parts.length === 1 ? summary.sendKey : buildPartKey(summary.sendKey, part.text),
-  }));
-}
-
-function buildPartKey(sendKey: string, text: string): string {
-  return `${sendKey}/${createHash('sha256').update(text).digest('hex').slice(0, 16)}`;
-}
-
 // The faults that share a send key share its message, such as the notices a check opened in one
 // run. A rekey moves each of them to the same next key.
 function buildFaultSend(reported: Reported, sendKey: string): OwedSend {
@@ -352,7 +283,7 @@ function buildFaultSend(reported: Reported, sendKey: string): OwedSend {
 
   return {
     key: firstKey,
-    buildMessages: (current) => {
+    buildMessage: (current) => {
       const faults = keys.map((key) => findOwn(current.faults, key));
       const [first] = faults;
 
@@ -366,9 +297,12 @@ function buildFaultSend(reported: Reported, sendKey: string): OwedSend {
             )
           : formatFaultMessage(firstKey, first);
 
-      return [{ text, idempotencyKey: first.sendKey }];
+      return { text, idempotencyKey: first.sendKey };
     },
-    noteTaken: (current) => current,
     pickStep: (current, outcome, triesLeft) => pickSendStep(current, keys, outcome, triesLeft),
   };
+}
+
+function isSummaryOwed(reported: Reported): boolean {
+  return reported.silence !== undefined && reported.silence.sendKey !== null;
 }

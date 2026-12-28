@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test';
 import type {
   CheckConfig,
+  Fault,
   KindTable,
   Notifier,
   OwedMessage,
   Reported,
   SendOutcome,
 } from '@stu/model';
+import { REPORTED_SCHEMA } from '@stu/model';
 import { z } from 'zod';
 import { runWatch } from './run-watch.ts';
 import { buildStubNotifier } from './test-utils/build-stub-notifier.ts';
@@ -550,7 +552,7 @@ test('it resends an owed recovery before it opens the fault that came back, unde
   expect(reopen?.idempotencyKey).not.toBe(open?.idempotencyKey);
 });
 
-test('it sends one summary of what is broken now after days of failed sends', async () => {
+test('it sends the summary it first tried, then what changed since, after days of failed sends', async () => {
   const ctx = setupTest();
 
   const notifier = buildStubNotifier([
@@ -584,14 +586,15 @@ test('it sends one summary of what is broken now after days of failed sends', as
   await ctx.runAt('2026-11-05T08:02:00Z', checks, kinds, notifier);
 
   expect(notifier.sent.slice(failedSends).map((message) => message.text)).toStrictEqual([
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-01T08:00:00.000Z. Every fault not listed here has cleared. Broken now:\n- pc:/home (failing since 2026-11-01T08:00:00.000Z): /home is 95% full',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-01T08:00:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-03T08:00:00.000Z. Broken then:\n- pc:/home (failing since 2026-11-01T08:00:00.000Z): /home is 95% full\n- pc:s2 (failing since 2026-11-03T08:00:00.000Z): s2 is dead',
+    'RECOVERED pc:s2 (failing since 2026-11-03T08:00:00.000Z): s2 is dead',
     'FAULT pc:s3: s3 is dead',
   ]);
 
   expect(ctx.file.state.silence).toBeUndefined();
 });
 
-test('it says that nothing is broken when every fault of a long silence came and went', async () => {
+test('it says that nothing was broken when every fault of a long silence came and went', async () => {
   const ctx = setupTest();
   const notifier = buildStubNotifier([{ kind: 'failed', reason: 'reply lost' }, { kind: 'sent' }]);
   const checks = [{ id: 'tunnel', kind: 'tcp' }];
@@ -603,7 +606,7 @@ test('it says that nothing is broken when every fault of a long silence came and
 
   expect(notifier.sent.map((message) => message.text)).toStrictEqual([
     'FAULT tunnel:a:22: no answer from a:22',
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Nothing is broken now.',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T10:00:00.000Z. Nothing was broken then.',
   ]);
 
   expect(ctx.file.state).toStrictEqual({
@@ -639,7 +642,7 @@ test('it counts the hour from the first failed send while the watcher keeps runn
   expect(notifier.sent.map((message) => message.text)).toStrictEqual([
     'FAULT disk-main:/home: /home is 91% full',
     'FAULT disk-main:/home: /home is 91% full',
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now:\n- disk-main:/home (failing since 2026-11-17T08:00:00.000Z): /home is 100% full',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:20:00.000Z. Broken then:\n- disk-main:/home (failing since 2026-11-17T08:00:00.000Z): /home is 100% full',
   ]);
 });
 
@@ -670,7 +673,7 @@ test('it lists an open fault its check cannot see in the summary', async () => {
   await ctx.runAt('2026-11-17T09:01:00Z', checks, kinds, notifier);
 
   expect(notifier.sent.at(-1)?.text).toBe(
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault not listed here has cleared. Broken now:\n- sessions:s1 (failing since 2026-11-17T08:00:00.000Z): s1 is stuck',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:01:00.000Z. Broken then:\n- sessions:s1 (failing since 2026-11-17T08:00:00.000Z): s1 is stuck',
   );
 });
 
@@ -694,7 +697,7 @@ test('it still owes the summary after the clock steps back under the hour', asyn
   await ctx.runAt('2026-11-17T09:00:00Z', checks, kinds, notifier);
 
   expect(notifier.sent.at(-1)?.text).toBe(
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault not listed here has cleared. Broken now:\n- tunnel:b:22 (failing since 2026-11-17T09:00:00.000Z): no answer from b:22',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:00:00.000Z. Broken then:\n- tunnel:b:22 (failing since 2026-11-17T09:00:00.000Z): no answer from b:22',
   );
 });
 
@@ -716,7 +719,11 @@ test('it sends each summary under a key of its own when a slow check never ran b
 
   const [, first, , second] = ctx.notifier.sent;
 
-  expect(second?.text).toBe(String(first?.text));
+  expect([first, second].map((message) => message?.text.split(' ')[0])).toStrictEqual([
+    'SUMMARY',
+    'SUMMARY',
+  ]);
+
   expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
 });
 
@@ -740,7 +747,7 @@ test('it sends one summary when the watcher itself stopped for an hour and the f
   expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
     'FAULT tunnel:a:22: no answer from a:22',
     'FAULT tunnel:b:22: no answer from b:22',
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T06:58:00.000Z. Every fault not listed here has cleared. Broken now:\n- tunnel:c:22 (failing since 2026-11-17T08:00:00.000Z): no answer from c:22',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T06:58:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T08:00:00.000Z. Broken then:\n- tunnel:c:22 (failing since 2026-11-17T08:00:00.000Z): no answer from c:22',
   ]);
 });
 
@@ -775,7 +782,7 @@ test('it sends one summary for a file whose owed messages carry no silence', asy
   await ctx.runAt('2026-11-17T08:00:00Z', [{ id: 'tunnel', kind: 'tcp' }], kinds, ctx.notifier);
 
   expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
-    `SUMMARY you may have missed messages from stu-watch since ${since}. Every fault not listed here has cleared. Broken now:\n- tunnel:a:22 (failing since ${since}): a is down`,
+    `SUMMARY you may have missed messages from stu-watch since ${since}. Every fault that no part of this summary lists had cleared by 2026-11-17T08:00:00.000Z. Broken then:\n- tunnel:a:22 (failing since ${since}): a is down`,
   ]);
 });
 
@@ -1014,9 +1021,9 @@ test('it sends the summary of a long silence in parts that each fit a request at
   );
 
   expect(summary.sent.map((message) => message.text.split('\n')[0])).toStrictEqual([
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now (part 1 of 3):',
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now (part 2 of 3):',
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Broken now (part 3 of 3):',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Broken at 2026-11-17T09:30:00.000Z, with more of this summary to follow:',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Broken at 2026-11-17T09:30:00.000Z, with more of this summary to follow:',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:30:00.000Z. Broken then:',
   ]);
 
   expect(new Set(summary.sent.map((message) => message.idempotencyKey)).size).toBe(3);
@@ -1024,16 +1031,203 @@ test('it sends the summary of a long silence in parts that each fit a request at
   expect(ctx.file.state.silence).toBeUndefined();
 });
 
-test('it sends only the parts of a summary atc has not taken on the next run', async () => {
+test('it lists each fault once when a fault clears while the summary goes out one part a run', async () => {
   const ctx = setupTest();
+  const down = { kind: 'failed', reason: 'atc down' } as const;
 
-  const faults = Array.from({ length: 60 }, (_, index) => ({
+  const faults = Array.from({ length: 51 }, (_, index) => ({
     key: `f${String(index)}`,
     line: 'down',
   }));
 
-  const kinds = { disk: makeStubKind([faults]) };
+  const kinds = { disk: makeStubKind([faults, faults, faults.slice(1), faults.slice(1)]) };
   const checks = [{ id: 'disk', kind: 'disk' }];
+  const second = buildStubNotifier([{ kind: 'sent' }, down]);
+  const third = buildStubNotifier([{ kind: 'sent' }, down]);
+  const fourth = buildStubNotifier([{ kind: 'sent' }]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, buildStubNotifier([down]));
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, second);
+  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, third);
+  await ctx.runAt('2026-11-17T09:32:00Z', checks, kinds, fourth);
+
+  const taken = [second.sent[0], third.sent[0], ...fourth.sent].map((message) => message?.text);
+  const listed = taken.flatMap((text) => text?.match(/(?<=^- )disk:f\d+/gmu) ?? []);
+
+  expect(listed).toStrictEqual(faults.map((fault) => `disk:${fault.key}`));
+
+  expect(taken.slice(1)).toStrictEqual([
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:30:00.000Z. Broken then:\n- disk:f50 (failing since 2026-11-17T08:00:00.000Z): down',
+    'RECOVERED disk:f0 (failing since 2026-11-17T08:00:00.000Z): down',
+  ]);
+
+  expect(ctx.file.state.silence).toBeUndefined();
+});
+
+test('it ends the summary with a part that lists nothing when no fault is left to list', async () => {
+  const ctx = setupTest();
+  const since = '2026-11-17T08:00:00.000Z';
+
+  ctx.file.state = {
+    faults: { 'disk:a': { check: 'disk', line: 'a is down', since, owed: null, sendKey: null } },
+    lastRun: { disk: '2026-11-17T09:30:00.000Z' },
+    silence: { since, sendKey: 'stu-watch:s', faultsTold: ['disk:a'] },
+  };
+
+  const kinds = { disk: makeStubKind([[{ key: 'a', line: 'a is down' }]]) };
+
+  await ctx.runAt('2026-11-17T09:31:00Z', [{ id: 'disk', kind: 'disk' }], kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    `SUMMARY you may have missed messages from stu-watch since ${since}. Every fault that no part of this summary lists had cleared by 2026-11-17T09:31:00.000Z. This last part lists none.`,
+  ]);
+});
+
+test.each<[string, Fault[]]>([
+  ['its fault cleared', []],
+  ['its fault changed', [{ key: 'a', line: 'a is worse' }]],
+  [
+    'another fault opened',
+    [
+      { key: 'a', line: 'a is down' },
+      { key: 'b', line: 'b is down' },
+    ],
+  ],
+])(
+  'it resends a summary whose reply was lost under the same key and text after %s',
+  async (_name, after) => {
+    const ctx = setupTest();
+    const before = [{ key: 'a', line: 'a is down' }];
+    const kinds = { disk: makeStubKind([before, before, after]) };
+    const checks = [{ id: 'disk', kind: 'disk' }];
+
+    const notifier = buildStubNotifier([
+      { kind: 'failed', reason: 'atc down' },
+      { kind: 'failed', reason: 'reply lost' },
+      { kind: 'sent' },
+    ]);
+
+    await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+    await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+    await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, notifier);
+
+    expect(notifier.sent[2]).toStrictEqual(notifier.sent[1]);
+  },
+);
+
+test('it sends the recovery of a fault that cleared while its summary was owed, after the summary', async () => {
+  const ctx = setupTest();
+  const fault = { key: 'a', line: 'a is down' };
+  const kinds = { disk: makeStubKind([[fault], [fault], [], []]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  const notifier = buildStubNotifier([
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'failed', reason: 'reply lost' },
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'sent' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:32:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.map((message) => message.text.split(' ')[0])).toStrictEqual([
+    'FAULT',
+    'SUMMARY',
+    'SUMMARY',
+    'SUMMARY',
+    'RECOVERED',
+  ]);
+});
+
+test('it sends the recovery, then a new open, for a listed fault that cleared and came back', async () => {
+  const ctx = setupTest();
+  const fault = { key: 'a', line: 'a is down' };
+  const kinds = { disk: makeStubKind([[fault], [fault], [], [fault]]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  const notifier = buildStubNotifier([
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'sent' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:32:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.slice(4).map((message) => message.text)).toStrictEqual([
+    'RECOVERED disk:a (failing since 2026-11-17T08:00:00.000Z): a is down',
+    'FAULT disk:a: a is down',
+  ]);
+});
+
+test('it says a fault stu heard of before a long silence has cleared', async () => {
+  const ctx = setupTest();
+  const fault = { key: 'a', line: 'a is down' };
+  const kinds = { disk: makeStubKind([[fault], [], []]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  const notifier = buildStubNotifier([
+    { kind: 'sent' },
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'sent' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.at(-1)?.text).toBe(
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:30:00.000Z. Nothing was broken then.',
+  );
+});
+
+test('it sends a fault that opened after the last part was built in a part of its own', async () => {
+  const ctx = setupTest();
+  const first = { key: 'a', line: 'a is down' };
+  const second = { key: 'b', line: 'b is down' };
+  const kinds = { disk: makeStubKind([[first], [first], [first, second]]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  const notifier = buildStubNotifier([
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'sent' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.slice(2).map((message) => message.text.split('\n').slice(1))).toStrictEqual([
+    ['- disk:a (failing since 2026-11-17T08:00:00.000Z): a is down'],
+    ['- disk:b (failing since 2026-11-17T09:31:00.000Z): b is down'],
+  ]);
+
+  expect(ctx.file.state.silence).toBeUndefined();
+});
+
+test('it moves only the part atc has not taken to the next key when atc answers rekey', async () => {
+  const ctx = setupTest();
+
+  const faults = Array.from({ length: 51 }, (_, index) => ({
+    key: `f${String(index)}`,
+    line: 'down',
+  }));
+
+  const kinds = { disk: makeStubKind([faults, faults]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  const notifier = buildStubNotifier([
+    { kind: 'sent' },
+    { kind: 'rekey', reason: 'idempotency_conflict' },
+    { kind: 'sent' },
+  ]);
 
   await ctx.runAt(
     '2026-11-17T08:00:00Z',
@@ -1041,59 +1235,19 @@ test('it sends only the parts of a summary atc has not taken on the next run', a
     kinds,
     buildStubNotifier([{ kind: 'failed', reason: 'atc down' }]),
   );
-
-  const notifier = buildStubNotifier([{ kind: 'sent' }, { kind: 'failed', reason: 'atc down' }]);
 
   await ctx.runAt('2026-11-17T09:30:00Z', checks, kinds, notifier);
 
-  const next = buildStubNotifier([{ kind: 'sent' }]);
+  const [, refused, resent, ...rest] = notifier.sent;
 
-  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, next);
-
-  expect([
-    notifier.sent.map((message) => message.text.split('\n')[0]?.slice(-14)),
-    next.sent.map((message) => message.text.split('\n')[0]?.slice(-14)),
-    ctx.file.state.silence,
-  ]).toStrictEqual([['(part 1 of 2):', '(part 2 of 2):'], ['(part 2 of 2):'], undefined]);
-});
-
-test('it sends a part of a summary again when its faults changed after atc took it', async () => {
-  const ctx = setupTest();
-
-  const faults = Array.from({ length: 60 }, (_, index) => ({
-    key: `f${String(index)}`,
-    line: 'down',
-  }));
-
-  const kinds = { disk: makeStubKind([faults, faults, faults.slice(1)]) };
-  const checks = [{ id: 'disk', kind: 'disk' }];
-
-  await ctx.runAt(
-    '2026-11-17T08:00:00Z',
-    checks,
-    kinds,
-    buildStubNotifier([{ kind: 'failed', reason: 'atc down' }]),
-  );
-
-  await ctx.runAt(
-    '2026-11-17T09:30:00Z',
-    checks,
-    kinds,
-    buildStubNotifier([{ kind: 'sent' }, { kind: 'failed', reason: 'atc down' }]),
-  );
-
-  const next = buildStubNotifier([{ kind: 'sent' }]);
-
-  await ctx.runAt('2026-11-17T09:31:00Z', checks, kinds, next);
-
-  expect(next.sent.map((message) => message.text.includes('- disk:f1 '))).toStrictEqual([
-    false,
-    true,
+  expect([resent, rest]).toStrictEqual([
+    { text: String(refused?.text), idempotencyKey: `${String(refused?.idempotencyKey)}:2` },
+    [],
   ]);
 });
 
 test.each<[string, (index: number) => boolean, number]>([
-  ['the number of parts grows', () => true, 120],
+  ['more faults open', () => true, 120],
   ['a fault of a taken part clears', (index) => index !== 0, 60],
 ])(
   'it sends the faults of a summary stu has not heard of first when %s',
@@ -1132,6 +1286,63 @@ test.each<[string, (index: number) => boolean, number]>([
     expect(next.sent[0]?.text).toInclude('- disk:/home ');
   },
 );
+
+test('it sends an owed open ahead of the owed recoveries', async () => {
+  const ctx = setupTest();
+  const first = { key: 'a', line: 'a is down' };
+  const second = { key: 'b', line: 'b is down' };
+  const kinds = { disk: makeStubKind([[first], [second], [second]]) };
+  const checks = [{ id: 'disk', kind: 'disk' }];
+
+  const notifier = buildStubNotifier([
+    { kind: 'sent' },
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'failed', reason: 'atc down' },
+    { kind: 'sent' },
+  ]);
+
+  await ctx.runAt('2026-11-17T08:00:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T08:01:00Z', checks, kinds, notifier);
+  await ctx.runAt('2026-11-17T08:02:00Z', checks, kinds, notifier);
+
+  expect(notifier.sent.slice(3).map((message) => message.text)).toStrictEqual([
+    'FAULT disk:b: b is down',
+    'RECOVERED disk:a (failing since 2026-11-17T08:00:00.000Z): a is down',
+  ]);
+});
+
+test('it finishes a summary that an earlier version left halfway', async () => {
+  const ctx = setupTest();
+  const since = '2026-11-17T08:00:00.000Z';
+  const fault = { check: 'disk', line: 'down', since, owed: null, sendKey: null };
+
+  ctx.file.state = REPORTED_SCHEMA.parse({
+    version: 2,
+    faults: { 'disk:told': fault, 'disk:untold': fault },
+    lastRun: { disk: '2026-11-17T09:30:00.000Z' },
+    silence: {
+      since,
+      sendKey: 'stu-watch:s',
+      partsTaken: ['stu-watch:s/0123456789abcdef'],
+      faultsTold: ['disk:told', 'disk:cleared'],
+    },
+  });
+
+  const open = [
+    { key: 'told', line: 'down' },
+    { key: 'untold', line: 'down' },
+  ];
+
+  const kinds = { disk: makeStubKind([open]) };
+
+  await ctx.runAt('2026-11-17T09:31:00Z', [{ id: 'disk', kind: 'disk' }], kinds, ctx.notifier);
+
+  expect(ctx.notifier.sent.map((message) => message.text)).toStrictEqual([
+    `SUMMARY you may have missed messages from stu-watch since ${since}. Every fault not listed here had cleared by 2026-11-17T09:31:00.000Z, except these, which an earlier part listed: disk:told. Broken then:\n- disk:untold (failing since ${since}): down`,
+  ]);
+
+  expect(ctx.file.state.silence).toBeUndefined();
+});
 
 test('it keeps every fault of a blind check and opens no cannot-run fault while another check reports the cause', async () => {
   const ctx = setupTest();
@@ -1329,7 +1540,7 @@ test('it leaves owed notices out of the summary after a long silence, and sends 
   expect(notifier.sent.map((message) => message.text)).toStrictEqual([
     'NOTICE missed: OwnerThing fired and cleared',
     'NOTICE missed: OwnerThing fired and cleared',
-    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault not listed here has cleared. Nothing is broken now.',
+    'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:00:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:30:00.000Z. Nothing was broken then.',
   ]);
 
   expect(ctx.file.state.faults['missed:a']?.owed).toBeNull();
