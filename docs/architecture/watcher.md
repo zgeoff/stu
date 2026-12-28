@@ -244,10 +244,11 @@ many parts never uses up the run's sends before them.
 
 A silence starts at the first send that fails. A silence that owes no summary ends when atc takes a
 message. A silence that owes one ends when atc takes the summary's last part and no fault is left to
-list. The reported file holds the silence's start and the summary's send key, so the summary stays
-owed until atc takes it, even when every fault has cleared. A check that last ran an hour ago or
-more and is a few minutes late starts a silence too. That silence sends its summary only when a
-fault opened or cleared since.
+list. When a silence ends with other messages still owed, a new one starts at that time. The
+reported file holds the silence's start and the summary's send key, so the summary stays owed until
+atc takes it, even when every fault has cleared. A check that last ran an hour ago or more and is a
+few minutes late starts a silence too. That silence sends its summary only when a fault opened or
+cleared since.
 
 Every send key a fault owes is in the file before its first try, and the run saves the file again
 after each send that atc takes. A run killed between a send and its save leaves the send owed, and
