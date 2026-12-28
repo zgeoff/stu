@@ -1083,7 +1083,7 @@ test('it keeps the faults of the checks it cannot run in the summary while the c
   expect(ctx.atc.stored.map((message) => message.text)).toStrictEqual([
     'FAULT tunnel:a:22: no answer from a:22',
     [
-      'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault not listed here has cleared. Broken now:',
+      'SUMMARY you may have missed messages from stu-watch since 2026-11-17T08:01:00.000Z. Every fault that no part of this summary lists had cleared by 2026-11-17T09:01:00.000Z. A fault you heard of before its start time here had cleared and come back. Broken then:',
       '- tunnel:a:22 (failing since 2026-11-17T08:00:00.000Z): no answer from a:22',
       '- stu-watch.config:unreadable (failing since 2026-11-17T08:01:00.000Z): the watcher cannot load its config, so no check runs until it is fixed: it is not valid JSON',
     ].join('\n'),

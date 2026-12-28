@@ -21,12 +21,13 @@ export function findLongSilence(
   return since ?? null;
 }
 
-// A file from a watcher that kept no silence holds owed messages alone, and the oldest fault among
-// them gives the time.
+// A file with owed messages and no silence comes from a watcher that kept none, or from a run killed
+// before its first send. The oldest open owed gives the time. A recovery owed gives none, because its
+// fault can have opened long before the recovery was owed.
 function collectFailedSince(reported: Reported): string[] {
   return reported.silence === undefined
     ? Object.values(reported.faults)
-        .filter((fault) => fault.owed !== null && fault.isNotice !== true)
+        .filter((fault) => fault.owed === 'open' && fault.isNotice !== true)
         .map((fault) => fault.since)
         .toSorted()
         .slice(0, 1)
