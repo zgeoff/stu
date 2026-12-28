@@ -1,4 +1,12 @@
-import type { Fault, Kind, KindTable, SecretAnswer, SecretsPort, UnseenFault } from '@stu/model';
+import type {
+  Fault,
+  Kind,
+  KindResult,
+  KindTable,
+  SecretAnswer,
+  SecretsPort,
+  UnseenFault,
+} from '@stu/model';
 import { P, match } from 'ts-pattern';
 import { z } from 'zod';
 
@@ -25,7 +33,7 @@ function makeSecretKind(
   kind: Kind,
   readSecret: (reference: string) => Promise<SecretAnswer>,
 ): Kind {
-  return async (params) => {
+  return async (params, context) => {
     const references = collectSecretReferences(params, []);
 
     const answers = await Promise.all(
@@ -38,21 +46,23 @@ function makeSecretKind(
     const masks = buildSecretMasks(answers, values);
 
     // A kind can quote any param, such as a slot id, so the value never reaches stu through it.
-    const faults = await Promise.try(kind, buildResolvedParams(params, values)).catch(
+    const result = await Promise.try(kind, buildResolvedParams(params, values), context).catch(
       (error: unknown) => {
         throw toMaskedError(error, masks);
       },
     );
 
-    return faults.map((fault) => {
-      const key = toMaskedText(fault.key, masks);
-
-      return match(fault)
-        .returnType<Fault | UnseenFault>()
-        .with({ isUnseen: true }, () => ({ key, isUnseen: true }))
-        .with({ line: P.string }, (visible) => ({ key, line: toMaskedText(visible.line, masks) }))
-        .exhaustive();
-    });
+    return match(result)
+      .returnType<KindResult>()
+      .with({ isBlind: true }, (blind) => ({
+        isBlind: true as const,
+        cause: {
+          key: toMaskedText(blind.cause.key, masks),
+          reason: toMaskedText(blind.cause.reason, masks),
+        },
+      }))
+      .with(P.array(), (faults) => maskFaults(faults, masks))
+      .exhaustive();
   };
 }
 
@@ -180,4 +190,23 @@ function toMaskedIssue(issue: z.core.$ZodIssue, masks: readonly SecretMask[]): z
   return issue.code === 'unrecognized_keys'
     ? { ...issue, message, path, keys: issue.keys.map((key) => toMaskedText(key, masks)) }
     : { ...issue, message, path };
+}
+
+function maskFaults(
+  faults: readonly (Fault | UnseenFault)[],
+  masks: readonly SecretMask[],
+): (Fault | UnseenFault)[] {
+  return faults.map((fault) => {
+    const key = toMaskedText(fault.key, masks);
+
+    return match(fault)
+      .returnType<Fault | UnseenFault>()
+      .with({ isUnseen: true }, () => ({ key, isUnseen: true }))
+      .with({ line: P.string }, (visible) => ({
+        ...visible,
+        key,
+        line: toMaskedText(visible.line, masks),
+      }))
+      .exhaustive();
+  });
 }

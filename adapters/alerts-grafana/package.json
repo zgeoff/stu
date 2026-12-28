@@ -1,7 +1,7 @@
 {
-  "name": "@stu/alerts-prometheus",
+  "name": "@stu/alerts-grafana",
   "private": true,
-  "description": "The alerts-prometheus kind, which reads the firing Prometheus alerts through Grafana",
+  "description": "The alerts-grafana kind, which reads Grafana's firing alerts, its alert rules and its alert state history",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -9,6 +9,8 @@
   },
   "dependencies": {
     "@stu/model": "workspace:*",
+    "@zgeoff/std": "catalog:",
+    "ts-pattern": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

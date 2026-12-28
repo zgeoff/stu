@@ -26,7 +26,7 @@ export function findLongSilence(
 function collectFailedSince(reported: Reported): string[] {
   return reported.silence === undefined
     ? Object.values(reported.faults)
-        .filter((fault) => fault.owed !== null)
+        .filter((fault) => fault.owed !== null && fault.isNotice !== true)
         .map((fault) => fault.since)
         .toSorted()
         .slice(0, 1)

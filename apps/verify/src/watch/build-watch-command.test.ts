@@ -9,6 +9,7 @@ test('it runs the watcher with only PATH and the run home in its environment', (
     socket: '/tmp/stu-verify-pear/run/atc-daemon.sock',
     session: 's1-pear',
     probePort: '40123',
+    grafanaPort: '40124',
   };
 
   const program = {

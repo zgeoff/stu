@@ -12,26 +12,26 @@ export type SendStep =
   | { readonly kind: 'resend'; readonly state: Reported }
   | { readonly kind: 'gave-up'; readonly state: Reported; readonly reason: string };
 
-// The tries left count this send among them.
+// The keys share the one send, such as the notices a check opened in one run. The tries left count
+// this send among them.
 export function pickSendStep(
   reported: Reported,
-  key: string,
+  keys: readonly string[],
   outcome: SendOutcome,
   triesLeft: number,
 ): SendStep {
-  const fault = findOwn(reported.faults, key);
-
-  invariant(fault !== undefined && fault.sendKey !== null, `fault ${key} owes no send`);
-
   return match(outcome)
     .returnType<SendStep>()
     .with({ kind: 'sent' }, () => ({
       kind: 'sent',
-      state: moveFault(reported, key, { to: pickSentMove(fault.owed) }),
+      state: keys.reduce(
+        (next, key) => moveFault(next, key, { to: pickSentMove(requireOwed(next, key)) }),
+        reported,
+      ),
     }))
     .with({ kind: 'failed' }, (failed) => ({ kind: 'failed', reason: failed.reason }))
     .with({ kind: 'rekey' }, (rekey) => {
-      const state = moveFault(reported, key, { to: 'rekeyed' });
+      const state = keys.reduce((next, key) => moveFault(next, key, { to: 'rekeyed' }), reported);
 
       return triesLeft > 1
         ? { kind: 'resend', state }
@@ -46,4 +46,12 @@ function pickSentMove(owed: 'open' | 'clear'): 'open' | 'gone' {
     .with('open', () => 'open' as const)
     .with('clear', () => 'gone' as const)
     .exhaustive();
+}
+
+function requireOwed(reported: Reported, key: string): 'open' | 'clear' {
+  const fault = findOwn(reported.faults, key);
+
+  invariant(fault !== undefined && fault.owed !== null, `fault ${key} owes no send`);
+
+  return fault.owed;
 }

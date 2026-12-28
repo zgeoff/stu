@@ -13,17 +13,25 @@ export type FaultMove =
       readonly check: string;
       readonly line: string;
       readonly since: string;
+
+      // the notices a check opens in one run share one send key for each batch, so stu gets one
+      // message for each batch
+      readonly isNotice?: true;
+      readonly batch?: number;
     }
   | { readonly to: 'open' }
   | { readonly to: 'clearing' }
   | { readonly to: 'gone' }
+
+  // an open notice leaves with no recovery
+  | { readonly to: 'dropped' }
 
   // the owed send stays owed under the next send key, because atc will never run the current one
   | { readonly to: 'rekeyed' };
 
 export function moveFault(reported: Reported, key: string, move: FaultMove): Reported {
   const held = findOwn(reported.faults, key);
-  const from = getFaultPhase(held);
+  const from = getMovePhase(held);
 
   invariant(canMoveFault(from, move.to), `fault ${key} cannot move from ${from} to ${move.to}`);
 
@@ -34,13 +42,23 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
       ...reported,
       faults: {
         ...others,
-        [key]: {
-          check: opening.check,
-          line: opening.line,
-          since: opening.since,
-          owed: 'open' as const,
-          sendKey: buildSendKey(key, 'open', opening.since),
-        },
+        [key]:
+          opening.isNotice === true
+            ? {
+                check: opening.check,
+                line: opening.line,
+                since: opening.since,
+                isNotice: true as const,
+                owed: 'open' as const,
+                sendKey: buildSendKey(formatNoticeBatch(opening), 'notice', opening.since),
+              }
+            : {
+                check: opening.check,
+                line: opening.line,
+                since: opening.since,
+                owed: 'open' as const,
+                sendKey: buildSendKey(key, 'open', opening.since),
+              },
       },
     }))
     .with({ to: 'open' }, () => ({
@@ -66,6 +84,7 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
       };
     })
     .with({ to: 'gone' }, () => ({ ...reported, faults: others }))
+    .with({ to: 'dropped' }, () => ({ ...reported, faults: others }))
     .with({ to: 'rekeyed' }, () => {
       const fault = requireHeld(held);
 
@@ -82,15 +101,40 @@ export function moveFault(reported: Reported, key: string, move: FaultMove): Rep
     .exhaustive();
 }
 
-const FAULT_MOVES: Readonly<Record<FaultPhase, readonly FaultMove['to'][]>> = {
+// A notice has phases of its own, because it owes stu one message and never a recovery: an open
+// notice can only be dropped, and an open fault can only be cleared.
+type MovePhase = FaultPhase | 'notice opening' | 'notice open';
+
+function getMovePhase(fault: ReportedFault | undefined): MovePhase {
+  const phase = getFaultPhase(fault);
+
+  return fault?.isNotice === true
+    ? match(phase)
+        .with('opening', () => 'notice opening' as const)
+        .with('open', () => 'notice open' as const)
+        .with('clearing', 'gone', () => phase)
+        .exhaustive()
+    : phase;
+}
+
+const FAULT_MOVES: Readonly<Record<MovePhase, readonly FaultMove['to'][]>> = {
   gone: ['opening'],
   opening: ['open', 'rekeyed'],
   open: ['clearing'],
   clearing: ['gone', 'rekeyed'],
+  'notice opening': ['open', 'rekeyed'],
+  'notice open': ['dropped'],
 };
 
-function canMoveFault(from: FaultPhase, to: FaultMove['to']): boolean {
+function canMoveFault(from: MovePhase, to: FaultMove['to']): boolean {
   return FAULT_MOVES[from].includes(to);
+}
+
+// The first batch keeps the check's own key, as a single message has.
+function formatNoticeBatch(opening: Extract<FaultMove, { to: 'opening' }>): string {
+  return opening.batch === undefined || opening.batch === 0
+    ? opening.check
+    : `${opening.check}#${String(opening.batch)}`;
 }
 
 function requireHeld(fault: ReportedFault | undefined): ReportedFault {

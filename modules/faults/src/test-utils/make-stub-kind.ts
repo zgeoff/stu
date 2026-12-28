@@ -1,9 +1,9 @@
 import { mock } from 'bun:test';
-import type { Fault, Kind, UnseenFault } from '@stu/model';
+import type { Kind, KindResult } from '@stu/model';
 import { makeAnswerQueue } from '@zgeoff/testing/mocks';
 
-// A kind that gives each answer in turn, one per run: the faults it sees, or the error it throws.
-export function makeStubKind(answers: readonly (readonly (Fault | UnseenFault)[] | Error)[]) {
+// A kind that gives each answer in turn, one per run: what it sees, or the error it throws.
+export function makeStubKind(answers: readonly (KindResult | Error)[]) {
   const next = makeAnswerQueue(answers);
 
   return mock<Kind>(async () => {

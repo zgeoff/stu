@@ -26,6 +26,7 @@ async function setupTest() {
     socket,
     session: 's1-k9q1r',
     probePort: '4100',
+    grafanaPort: '4101',
   };
 
   return {

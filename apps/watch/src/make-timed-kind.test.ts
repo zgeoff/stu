@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
+import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { makeTimedKind } from './make-timed-kind.ts';
 
 test('it throws once the kind runs past the timeout', async () => {
   const clock = createFakeClock();
   const kind = makeTimedKind(() => new Promise(() => {}), 20, clock);
-  const faults = kind({});
+  const faults = kind({}, buildMockKindContext());
   const tracker = { isSettled: false };
 
   const trackWork = async () => {
@@ -33,7 +34,7 @@ test('it gives the faults of a kind that answers in time', async () => {
     createFakeClock(),
   );
 
-  const faults = await kind({});
+  const faults = await kind({}, buildMockKindContext());
 
   expect(faults).toStrictEqual([{ key: 'a:22', line: 'no answer' }]);
 });
@@ -42,7 +43,7 @@ test('it leaves no sleep running once a kind answers in time', async () => {
   const clock = createFakeClock();
   const kind = makeTimedKind(() => Promise.resolve([]), 1000, clock);
 
-  await kind({});
+  await kind({}, buildMockKindContext());
 
   expect(clock.countPending()).toBe(0);
 });

@@ -33,9 +33,9 @@ and the sends, see [The watcher](./watcher.md).
 
 The watcher runs on the owner's PC, outside every atc session, and reaches atc through the daemon's
 unix socket. The check kinds read this PC directly, open TCP connections and HTTP requests to the
-targets in the config, and read the session list from atc. The alert kinds ask Prometheus for its
-firing alerts through Grafana on the tailnet, and ask Axiom's API for each monitor's runs. The
-watcher reads each secret in the config from 1Password with `op` before the check that needs it
+targets in the config, and read the session list from atc. The alert kinds read Grafana's firing
+alerts and its alert state history over the tailnet, and ask Axiom's API for each monitor's runs.
+The watcher reads each secret in the config from 1Password with `op` before the check that needs it
 runs. The quota kind asks the Claude API for each Claude slot's rate-limit use. Every connection
 starts from the watcher, so nothing needs a public address.
 

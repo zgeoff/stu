@@ -1,5 +1,5 @@
 import { makeAxiomAlertsKind } from '@stu/alerts-axiom';
-import { makePrometheusAlertsKind } from '@stu/alerts-prometheus';
+import { makeGrafanaAlertsKind } from '@stu/alerts-grafana';
 import { makeDiskKind, makeMemoryKind } from '@stu/host-linux';
 import type { FetchHTTP, HostPort, KindTable, NetPort, SessionsPort } from '@stu/model';
 import { makeHTTPKind, makeTCPKind } from '@stu/probe-net';
@@ -23,7 +23,10 @@ export function buildKinds(ports: KindPorts): KindTable {
     http: makeHTTPKind(ports.net),
     'session-dead': makeDeadSessionKind(ports.sessions),
     'session-stuck': makeStuckSessionKind(ports.sessions, ports.clock),
-    'alerts-prometheus': makePrometheusAlertsKind({ fetch: ports.fetch }),
+    'alerts-grafana': makeGrafanaAlertsKind({
+      fetch: ports.fetch,
+      clock: ports.clock,
+    }),
     'alerts-axiom': makeAxiomAlertsKind({
       fetch: ports.fetch,
       clock: ports.clock,

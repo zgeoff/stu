@@ -4,11 +4,14 @@ import type { Clock } from '@zgeoff/std';
 // The kind's own work keeps running past the timeout; the program exits at the end of the run,
 // which stops it.
 export function makeTimedKind(kind: Kind, timeoutMs: number, clock: Pick<Clock, 'sleep'>): Kind {
-  return async (params) => {
+  return async (params, context) => {
     const timer = new AbortController();
 
     try {
-      return await Promise.race([kind(params), rejectAfter(timeoutMs, timer.signal, clock)]);
+      return await Promise.race([
+        kind(params, context),
+        rejectAfter(timeoutMs, timer.signal, clock),
+      ]);
     } finally {
       timer.abort();
     }

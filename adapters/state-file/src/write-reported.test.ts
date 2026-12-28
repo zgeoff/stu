@@ -13,7 +13,7 @@ async function setupTest() {
   return { folder };
 }
 
-test('it writes a file that reads back as the same reported state', async () => {
+test('it writes a file that reads back as the same reported state, an owed notice and lastSeen included', async () => {
   const ctx = await setupTest();
 
   const path = join(ctx.folder, 'state', 'reported.json');
@@ -27,8 +27,17 @@ test('it writes a file that reads back as the same reported state', async () => 
         owed: 'open' as const,
         sendKey: 'stu-watch:0f3a',
       },
+      'missed:DiskFull/0a1b/2026-11-17T07:00:00Z': {
+        check: 'missed',
+        line: 'DiskFull fired from 2026-11-17T07:00:00Z to 2026-11-17T07:20:00Z',
+        since: '2026-11-17T08:00:00.000Z',
+        isNotice: true as const,
+        owed: 'open' as const,
+        sendKey: 'stu-watch:9c2d',
+      },
     },
-    lastRun: { tunnel: '2026-11-17T08:00:00.000Z' },
+    lastRun: { tunnel: '2026-11-17T08:00:00.000Z', missed: '2026-11-17T08:00:00.000Z' },
+    lastSeen: { missed: '2026-11-17T07:59:00.000Z' },
   };
 
   await writeReported(path, reported);

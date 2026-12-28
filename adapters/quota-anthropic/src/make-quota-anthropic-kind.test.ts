@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { runWatch } from '@stu/faults';
 import { buildStubNotifier } from '@stu/faults/test-utils/build-stub-notifier';
 import type { FetchHTTP, Reported } from '@stu/model';
+import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { buildStubFetch } from '@stu/model/test-utils/build-stub-fetch';
 import { makeQuotaAnthropicKind } from './make-quota-anthropic-kind.ts';
 
@@ -26,10 +27,13 @@ test('it posts a 1-token request with the slot token', async () => {
 
   const kind = ctx.makeKind(anthropic.fetch);
 
-  await kind({
-    sevenPct: 85,
-    slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
-  });
+  await kind(
+    {
+      sevenPct: 85,
+      slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
+    },
+    buildMockKindContext(),
+  );
 
   expect(anthropic.requests).toStrictEqual([
     {
@@ -56,10 +60,13 @@ test('it gives no fault for a slot whose 7-day use is under the line', async () 
 
   const kind = ctx.makeKind(anthropic.fetch);
 
-  const faults = await kind({
-    sevenPct: 85,
-    slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
-  });
+  const faults = await kind(
+    {
+      sevenPct: 85,
+      slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
+    },
+    buildMockKindContext(),
+  );
 
   expect(faults).toStrictEqual([]);
 });
@@ -82,13 +89,16 @@ test('it gives one fault for the slot whose 429 carries a full 7-day use', async
 
   const kind = ctx.makeKind(anthropic.fetch);
 
-  const faults = await kind({
-    sevenPct: 85,
-    slots: [
-      { id: 'slot-a', token: 'test-slot-token-a' },
-      { id: 'slot-b', token: 'test-slot-token-b' },
-    ],
-  });
+  const faults = await kind(
+    {
+      sevenPct: 85,
+      slots: [
+        { id: 'slot-a', token: 'test-slot-token-a' },
+        { id: 'slot-b', token: 'test-slot-token-b' },
+      ],
+    },
+    buildMockKindContext(),
+  );
 
   expect(faults).toStrictEqual([
     { key: 'slot-b', line: 'Claude slot slot-b is over its limit: 7-day 100% (line 85%)' },
@@ -101,13 +111,16 @@ test('it sends the request of every slot before any of them answers', async () =
   const slowFetch = mock<FetchHTTP>(() => pending.promise);
   const kind = ctx.makeKind(slowFetch);
 
-  const faults = kind({
-    sevenPct: 85,
-    slots: [
-      { id: 'slot-a', token: 'test-slot-token-a' },
-      { id: 'slot-b', token: 'test-slot-token-b' },
-    ],
-  });
+  const faults = kind(
+    {
+      sevenPct: 85,
+      slots: [
+        { id: 'slot-a', token: 'test-slot-token-a' },
+        { id: 'slot-b', token: 'test-slot-token-b' },
+      ],
+    },
+    buildMockKindContext(),
+  );
 
   expect(
     slowFetch.mock.calls.map(([, init]) => new Headers(init.headers).get('authorization')),
@@ -128,10 +141,13 @@ test('it throws naming the slot when a 429 has no use headers', async () => {
 
   const kind = ctx.makeKind(anthropic.fetch);
 
-  const faults = kind({
-    sevenPct: 85,
-    slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
-  });
+  const faults = kind(
+    {
+      sevenPct: 85,
+      slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
+    },
+    buildMockKindContext(),
+  );
 
   await expect(faults).rejects.toThrowWithMessage(
     Error,
@@ -148,10 +164,13 @@ test('it throws naming the slot and status when the answer has no use headers', 
 
   const kind = ctx.makeKind(anthropic.fetch);
 
-  const faults = kind({
-    sevenPct: 85,
-    slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
-  });
+  const faults = kind(
+    {
+      sevenPct: 85,
+      slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
+    },
+    buildMockKindContext(),
+  );
 
   await expect(faults).rejects.toThrowWithMessage(
     Error,
@@ -164,10 +183,13 @@ test('it throws naming only the slot and the error name when the messages API gi
   const anthropic = buildStubFetch({ '/v1/messages': [new TypeError('fetch failed')] });
   const kind = ctx.makeKind(anthropic.fetch);
 
-  const faults = kind({
-    sevenPct: 85,
-    slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
-  });
+  const faults = kind(
+    {
+      sevenPct: 85,
+      slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
+    },
+    buildMockKindContext(),
+  );
 
   await expect(faults).rejects.toThrowWithMessage(
     Error,
@@ -234,11 +256,14 @@ test('it throws naming the key for an opServiceAccountToken param', async () => 
   const ctx = setupTest();
   const kind = ctx.makeKind(buildStubFetch({}).fetch);
 
-  const faults = kind({
-    opServiceAccountToken: 'ops-test-token',
-    sevenPct: 85,
-    slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
-  });
+  const faults = kind(
+    {
+      opServiceAccountToken: 'ops-test-token',
+      sevenPct: 85,
+      slots: [{ id: 'slot-a', token: 'test-slot-token-a' }],
+    },
+    buildMockKindContext(),
+  );
 
   await expect(faults).rejects.toThrow('opServiceAccountToken');
 });
