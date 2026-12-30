@@ -5,7 +5,7 @@ linker = "isolated"
 # bun add saves exact versions, no ^/~ ranges
 exact = true
 
-# supply-chain guard: only install versions published >= 7 days ago, apart
+# supply-chain guard: only resolve versions published >= 7 days ago, apart
 # from the packages in minimumReleaseAgeExcludes below
 minimumReleaseAge = 604800
 
@@ -14,7 +14,7 @@ minimumReleaseAge = 604800
 # packages as soon as they publish, so each one stu installs needs a permanent
 # entry here by its full name, or bun install refuses the bump. A third-party
 # package skips the gate only to take a security fix, every release of it
-# until audit-fix removes the entry on the date in its removal comment:
+# until audit-fix removes the entry, from the date in its removal comment:
 # @isaacs/nonrecursive-glob-match 1.1.14 (published 2026-12-28) ages past the gate ~2027-01-04 — remove then (audit-fix)
 # minimatch 11.0.31 (published 2026-12-29) ages past the gate ~2027-01-05 — remove then (audit-fix)
 minimumReleaseAgeExcludes = [
