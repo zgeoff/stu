@@ -17,6 +17,14 @@ test('it builds a config with a tcp check on the probe port and alerts-grafana c
         trustedFolders: ['folder-services', 'folder-alert-path'],
       },
       {
+        id: 'verify-grafana-agent-backstop',
+        kind: 'alerts-grafana',
+        grafanaURL: 'http://127.0.0.1:40124',
+        token: 'verify-grafana-token',
+        watch: 'agent-backstop',
+        trustedFolders: ['folder-services', 'folder-alert-path'],
+      },
+      {
         id: 'verify-grafana-heartbeat',
         kind: 'alerts-grafana',
         grafanaURL: 'http://127.0.0.1:40124',

@@ -23,9 +23,9 @@ fault it finds. You need Bun at `~/.bun/bin/bun`, a running atc daemon, the atc 
    `df` prints it, and set `mustBeMounted` to `true`. Give it a check of its own, because a check
    that finds one disk missing reads none of its other disks.
 5. For Grafana, add one `alerts-grafana` check for each `watch`: `path`, `owner`, `agent-backstop`,
-   `agent`, `heartbeat` and `missed`. Set `grafanaURL` to Grafana's tailnet URL, and `token` to the
-   `op://` reference of the watcher's own Grafana Viewer token. Set `trustedFolders` on each check
-   to the UIDs of the Grafana folders that cloud provisions, and on `heartbeat` to the UID of the
+   `heartbeat` and `missed`. Set `grafanaURL` to Grafana's tailnet URL, and `token` to the `op://`
+   reference of the watcher's own Grafana Viewer token. Set `trustedFolders` on each check to the
+   UIDs of the Grafana folders that cloud provisions, and on `heartbeat` to the UID of the
    `alert-path` folder only. Find a folder's UID in its Grafana URL, after `/dashboards/f/`. An
    alert from another folder reaches stu without its rule's name or text. Leave out `everyMin`, so
    each runs every minute.

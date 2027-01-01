@@ -9,7 +9,7 @@ import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
 import { readAlertList } from './grafana/read-alert-list.ts';
 import { readRuleList } from './grafana/read-rule-list.ts';
 import { readStateChanges } from './grafana/read-state-changes.ts';
-import { isWatchedBy } from './is-watched-by.ts';
+import { GRAFANA_WATCH_SCHEMA, isWatchedBy } from './is-watched-by.ts';
 import { pickAlertFaults } from './pick-alert-faults.ts';
 import { pickHeartbeatFaults } from './pick-heartbeat-faults.ts';
 import type {
@@ -28,7 +28,7 @@ const GRAFANA_PARAMS = z.strictObject({
   token: z.string().min(1),
 
   // what the check reads, from the stu watcher's table in the observability design
-  watch: z.enum(['path', 'owner', 'agent-backstop', 'agent', 'heartbeat', 'missed']),
+  watch: GRAFANA_WATCH_SCHEMA,
 
   // the UIDs of the Grafana folders whose alerts stu hears in full. An alert whose rule sits in any
   // other folder reaches stu with none of the text its rule's author wrote, because whoever may edit
@@ -42,10 +42,6 @@ export interface GrafanaAlertsPorts {
   // the watcher's clock, which times each request to Grafana out
   readonly clock: Pick<Clock, 'sleep'>;
 }
-
-// Grafana hands an alert to its alert list a few seconds after the evaluation it stamps, so an alert
-// that started just before the last run may have been out of sight then.
-const WRITE_LAG_MS = 30_000;
 
 // A run's reads of one Grafana, which its checks share.
 interface RunReads {
@@ -84,7 +80,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
     return read;
   };
 
-  return async (params, context) => {
+  const run: Kind = async (params, context) => {
     const grafana = GRAFANA_PARAMS.parse(params);
 
     const source: GrafanaSource = {
@@ -114,7 +110,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
       .with('missed', () =>
         readMissedFaults(source, context, { rules: runReads.rules, trustedFolders, downKey }),
       )
-      .with('path', 'owner', 'agent-backstop', 'agent', async (watch) => {
+      .with('path', 'owner', 'agent-backstop', async (watch) => {
         const read = await view;
 
         return match(read)
@@ -122,10 +118,6 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
           .with({ kind: 'read' }, (held) =>
             pickAlertFaults(watch, held.value.alerts, {
               atMs,
-              startedAfterMs:
-                context.lastSeenAt === null
-                  ? null
-                  : context.lastSeenAt.epochMilliseconds - WRITE_LAG_MS,
               rules: held.value.rules,
               trustedFolders,
             }),
@@ -137,6 +129,8 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
 
     return result;
   };
+
+  return Object.assign(run, { checkParams });
 }
 
 async function readRuleBook(source: GrafanaSource): Promise<GrafanaRead<RuleBook>> {
@@ -210,6 +204,10 @@ const FIRST_LOOK_BACK_MS = 60 * 60_000;
 // A PC off for longer than this hears only of the latest week.
 const MAX_LOOK_BACK_MS = 7 * 24 * 60 * 60_000;
 const MAX_CHANGES = 5000;
+
+// Grafana writes an alert's state change to its state history a few seconds after the evaluation it
+// stamps, so an episode that started just before the last run may have been out of sight then.
+const WRITE_LAG_MS = 30_000;
 
 // The missed check needs the rule list to tell a trusted rule from another, so it runs blind while
 // the rule list can't be read, and the heartbeat check tells stu why. It reads the history whatever
@@ -323,4 +321,11 @@ function buildCutNotice(sinceMs: number): Fault {
     line: `Grafana's alert state history holds more than ${MAX_CHANGES} changes since ${since}, so stu-watch read each trusted rule's history on its own, and may have missed episodes of alerts from folders it doesn't trust; look in Grafana for those`,
     isNotice: true,
   };
+}
+
+// The params a check can get wrong whatever its token holds, such as a watch the kind no longer has.
+const SECRET_FREE_PARAMS = z.looseObject({ watch: GRAFANA_WATCH_SCHEMA });
+
+function checkParams(params: Readonly<Record<string, unknown>>): void {
+  SECRET_FREE_PARAMS.parse(params);
 }

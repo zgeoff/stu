@@ -82,6 +82,9 @@ holds no raw token. The watcher reads only the references of the checks that are
   fault with the param's path and the cause, such as
   `the secret at slots.1.token: op read failed (exit 1)`, and never the reference or a value. The
   other checks run.
+- A kind can check the params that no secret changes before the watcher reads any reference, so a
+  wrong param reaches stu even while a secret can't be read. `alerts-grafana` checks its `watch`
+  that way, so a check that still names the removed `agent` watch tells stu to remove it.
 - A check reads all its references at once, because one `op read` takes several seconds and the
   check's timeout covers its reads. Each read has its own limit, well inside the check timeout, so a
   hung read fails with a fault that names its param, and the kind keeps time for its own requests.
@@ -120,9 +123,6 @@ sets what each part reports:
 - `path` opens a fault for each firing alert it reads, except the `Heartbeat` alert.
 - `agent-backstop` opens a fault for an agent alert only once the alert has fired for more than six
   hours.
-- `agent` opens a notice for each alert that started firing after its check's last run that returned
-  faults, less the lag Grafana takes to write an alert. Its first run reports every firing agent
-  alert.
 - `heartbeat` reports what stops every other check reading Grafana, such as a refused token, and a
   `Heartbeat` alert that is missing or stale. It counts only a `Heartbeat` alert whose rule sits in
   one of its `trustedFolders`.
@@ -130,11 +130,11 @@ sets what each part reports:
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
 `alert-path` episode that began inside its window and has cleared, except episodes of the
-`Heartbeat` alert and of agent alerts, which the `agent` check reports as they start. The live
-checks and `missed` select alerts by the same labels and folders. The window starts before the
-check's last run that returned faults, by a margin for Grafana's write lag, so an episode that
-started and cleared just before that run still reaches stu. An episode that began before the window
-is left out, because an earlier run of the live checks or of `missed` had the chance to report it.
+`Heartbeat` alert and of agent alerts. boxxy files agent alerts as items. The live checks and
+`missed` select alerts by the same labels and folders. The window starts before the check's last run
+that returned faults, by a margin for Grafana's write lag, so an episode that started and cleared
+just before that run still reaches stu. An episode that began before the window is left out, because
+an earlier run of the live checks or of `missed` had the chance to report it.
 
 Grafana answers with the newest changes, up to a limit, so a busy rule can push another rule's
 episode out of the read. When the read reaches the limit, `missed` reads each rule in a trusted

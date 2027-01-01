@@ -54,20 +54,6 @@
       ]
     },
     {
-      "id": "agent",
-      "kind": "alerts-grafana",
-      "grafanaURL": "https://grafana.example.invalid",
-      "token": "op://VAULT_ID/ITEM_ID_GRAFANA/credential",
-      "watch": "agent",
-      "trustedFolders": [
-        "folder-uid-cluster",
-        "folder-uid-host",
-        "folder-uid-services",
-        "folder-uid-security",
-        "folder-uid-alert-path"
-      ]
-    },
-    {
       "id": "heartbeat",
       "kind": "alerts-grafana",
       "grafanaURL": "https://grafana.example.invalid",

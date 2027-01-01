@@ -6,16 +6,17 @@ import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-cont
 import { systemClock } from '@zgeoff/std';
 import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
+import { GRAFANA_WATCH_SCHEMA } from './is-watched-by.ts';
 import { makeGrafanaAlertsKind } from './make-grafana-alerts-kind.ts';
 import type { GrafanaAlertsPorts } from './make-grafana-alerts-kind.ts';
 import { buildMockGrafanaAlert } from './test-utils/build-mock-grafana-alert.ts';
 import { startStubGrafana } from './test-utils/start-stub-grafana.ts';
+import type { GrafanaWatch } from './types.ts';
 
-type Watch = 'path' | 'owner' | 'agent-backstop' | 'agent' | 'heartbeat' | 'missed';
+// A check's watch, or a name the kind no longer takes, such as the retired agent watch.
+type Watch = GrafanaWatch | 'agent';
 
-function setupTest(
-  watches: readonly Watch[] = ['path', 'owner', 'agent-backstop', 'agent', 'heartbeat', 'missed'],
-) {
+function setupTest(watches: readonly Watch[] = GRAFANA_WATCH_SCHEMA.options) {
   const stub = startStubGrafana();
   const file: { state: Reported } = { state: { faults: {}, lastRun: {} } };
   const notifier = buildStubNotifier([{ kind: 'sent' }]);
@@ -153,7 +154,7 @@ test('it sends stu one message when an alert-path alert opens and one when it cl
 });
 
 test('it reads the alert list and the rule list once a run for every check, leaving out silenced and inhibited alerts', async () => {
-  const ctx = setupTest(['path', 'owner', 'agent', 'heartbeat']);
+  const ctx = setupTest(['path', 'owner', 'agent-backstop', 'heartbeat']);
 
   ctx.stub.grafana.alerts = [ctx.heartbeat];
 
@@ -233,54 +234,46 @@ test('it tells stu why the Heartbeat is missing when another folder takes the al
   ]);
 });
 
-test('it sends stu one summary of the agent alerts that started since the last run', async () => {
-  const ctx = setupTest(['agent', 'agent-backstop']);
+test('it sends stu nothing for an agent alert that has fired for exactly 6 hours', async () => {
+  const ctx = setupTest();
 
-  ctx.stub.grafana.alerts = [ctx.buildAgentAlert('CronJobStale', 'aa00000000000000')];
+  ctx.stub.grafana.alerts = [
+    ctx.heartbeat,
+    ctx.buildAgentAlert('CronJobStale', 'aa00000000000000', '2026-11-17T02:00:00.000Z'),
+  ];
 
   await ctx.runAt('2026-11-17T08:00:00Z');
 
+  expect(ctx.texts()).toStrictEqual([]);
+});
+
+test('it tells stu, through agent-backstop alone, of an agent alert that has fired for over 6 hours', async () => {
+  const ctx = setupTest();
+
   ctx.stub.grafana.alerts = [
-    ctx.buildAgentAlert('CronJobStale', 'aa00000000000000'),
-    ctx.buildAgentAlert('PodCrashLooping', 'bb00000000000000', '2026-11-17T08:00:40.000Z'),
-    ctx.buildAgentAlert('VolumeFull', 'cc00000000000000', '2026-11-17T08:00:50.000Z'),
+    ctx.heartbeat,
+    ctx.buildAgentAlert('CronJobStale', 'aa00000000000000', '2026-11-17T01:59:59.000Z'),
   ];
 
-  await ctx.runAt('2026-11-17T08:01:00Z');
-  await ctx.runAt('2026-11-17T08:02:00Z');
+  await ctx.runAt('2026-11-17T08:00:00Z');
 
   expect(ctx.texts()).toStrictEqual([
     expect.stringMatching(
-      /^NOTICE agent: CronJobStale started firing at 2026-11-17T07:59:30.000Z · /u,
-    ),
-    expect.stringMatching(
-      /^NOTICE agent, 2 of them:\n- PodCrashLooping started firing at .*\n- VolumeFull started firing at /u,
+      /^FAULT agent-backstop:CronJobStale\/aa00000000000000: CronJobStale has fired for over 6 hours, since 2026-11-17T01:59:59.000Z, and no agent has cleared it · /u,
     ),
   ]);
 });
 
-test('it tells stu of an agent alert once it has fired for over 6 hours', async () => {
-  const ctx = setupTest(['agent-backstop']);
+test('it tells stu once to remove a check that still names the agent watch, and nothing of the agent alert', async () => {
+  const ctx = setupTest(['agent']);
 
-  ctx.stub.grafana.alerts = [
-    buildMockGrafanaAlert({
-      labels: {
-        alertname: 'CronJobStale',
-        acts: 'agent',
-        grafana_folder: 'services',
-        repo: 'zgeoff/cloud',
-      },
-      startsAt: '2026-11-17T02:00:00.000Z',
-    }),
-  ];
+  ctx.stub.grafana.alerts = [ctx.buildAgentAlert('CronJobStale', 'aa00000000000000')];
 
   await ctx.runAt('2026-11-17T08:00:00Z');
   await ctx.runAt('2026-11-17T08:01:00Z');
 
   expect(ctx.texts()).toStrictEqual([
-    expect.stringMatching(
-      /^FAULT agent-backstop:CronJobStale\/6f2c0a1b2c3d4e5f: CronJobStale has fired for over 6 hours, since 2026-11-17T02:00:00.000Z, and no agent has cleared it · /u,
-    ),
+    'FAULT agent: cannot run: watch: the agent watch is gone, because boxxy files each agent alert as an item; remove this check from the config',
   ]);
 });
 
@@ -434,24 +427,6 @@ test('it keeps an owner fault open, and tells stu once, while Grafana answers wi
   ]);
 
   expect(Object.keys(ctx.file.state.faults)).toContain('owner:DiskFull/6f2c0a1b2c3d4e5f');
-});
-
-test('it tells stu of an agent alert that first shows in the list a run after it started, inside the lag', async () => {
-  const ctx = setupTest(['agent']);
-
-  await ctx.runAt('2026-11-17T08:00:00Z');
-
-  ctx.stub.grafana.alerts = [
-    ctx.buildAgentAlert('CronJobStale', 'aa00000000000000', '2026-11-17T07:59:45.000Z'),
-  ];
-
-  await ctx.runAt('2026-11-17T08:01:00Z');
-
-  expect(ctx.texts()).toStrictEqual([
-    expect.stringMatching(
-      /^NOTICE agent: CronJobStale started firing at 2026-11-17T07:59:45.000Z · /u,
-    ),
-  ]);
 });
 
 test("it reads an hour of state history on the missed check's first run", async () => {

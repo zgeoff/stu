@@ -12,6 +12,7 @@ import { RUN_ENDPOINTS_SCHEMA } from './run/run-endpoints-schema.ts';
 import { REPORTED_FILE } from './watch/build-watch-config.ts';
 import { runWatch } from './watch/run-watch.ts';
 import { serveStandInGrafana } from './watch/serve-stand-in-grafana.ts';
+import { STAND_IN_GRAFANA_SCHEMA } from './watch/stand-in-grafana-schema.ts';
 import type { ListenHTTP } from './watch/types.ts';
 
 export function createVerifyRegistry(): Wringer {
@@ -25,12 +26,12 @@ export function createVerifyRegistry(): Wringer {
     .action({
       name: 'run-watch',
       summary:
-        "Run the watcher once, with one tcp check on the run's probe port, while that port is closed or open, and two alerts-grafana checks on a stand-in Grafana whose owner alert is firing or clear, or which is down",
+        "Run the watcher once, with one tcp check on the run's probe port, while that port is closed or open, and three alerts-grafana checks on a stand-in Grafana that holds a firing owner alert, a new or a 7-hour-old agent alert, or only its Heartbeat, or which is down",
       effect: 'write',
       targets: ['local'],
       input: z.strictObject({
         port: z.enum(['closed', 'open']),
-        grafana: z.enum(['firing', 'clear', 'down']).default('clear'),
+        grafana: STAND_IN_GRAFANA_SCHEMA.default('clear'),
       }),
       data: z.strictObject({ stdout: z.string() }),
       timeoutMs: 60_000,

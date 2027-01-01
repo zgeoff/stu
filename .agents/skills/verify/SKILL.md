@@ -88,16 +88,18 @@ These hold for every feature, so keep them here and out of each map. The help ma
   one `tcp` check, `verify-port`, on the probe port that `up` returns in `data.endpoints.probePort`.
   `--port closed` leaves the port shut, so the check fails. `--port open` listens on the port for
   that pass, so the check passes.
-- Each `run-watch` also runs two `alerts-grafana` checks, `verify-grafana-owner` and
-  `verify-grafana-heartbeat`, against a stand-in Grafana. Each pass serves it on the same port, the
-  `grafanaPort` that `up` returns beside `probePort`, so the Grafana checks' fault keys stay the
-  same from pass to pass, and only what the stand-in holds changes. Its fresh `Heartbeat` alert
-  keeps the heartbeat check passing. `--grafana firing` adds an owner alert, `--grafana down`
-  answers every request with a 503, and `--grafana clear`, the default, serves the `Heartbeat` alert
-  alone.
+- Each `run-watch` also runs three `alerts-grafana` checks, `verify-grafana-owner`,
+  `verify-grafana-agent-backstop` and `verify-grafana-heartbeat`, against a stand-in Grafana. Each
+  pass serves it on the same port, the `grafanaPort` that `up` returns beside `probePort`, so the
+  Grafana checks' fault keys stay the same from pass to pass, and only what the stand-in holds
+  changes. Its fresh `Heartbeat` alert keeps the heartbeat check passing. `--grafana firing` adds an
+  owner alert. `--grafana agent-new` adds an agent alert that started a minute before, and
+  `--grafana agent-old` adds one that started seven hours before. `--grafana down` answers every
+  request with a 503, and `--grafana clear`, the default, serves the `Heartbeat` alert alone.
 - The watcher keeps what it told stu in its reported file, in the run's folder, so each pass starts
   from what the passes before it left. Run `bun verify up --restart` for an empty file and an empty
-  inbox.
+  inbox. Run each verify session in its own worktree, because two sessions in one checkout share the
+  run, and one session's passes open and clear faults in the other's inbox.
 - Read `bun verify reported` before and after a `run-watch`, to see what the pass changed, such as
   whether the watcher still owes stu a message.
 - Declare the target, the action, the commands, the doctor check and the features in the registry,
