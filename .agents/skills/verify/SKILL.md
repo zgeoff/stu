@@ -93,9 +93,9 @@ These hold for every feature, so keep them here and out of each map. The help ma
   pass serves it on the same port, the `grafanaPort` that `up` returns beside `probePort`, so the
   Grafana checks' fault keys stay the same from pass to pass, and only what the stand-in holds
   changes. Its fresh `Heartbeat` alert keeps the heartbeat check passing. `--grafana firing` adds an
-  owner alert, `--grafana agent-new` an agent alert that started a minute before,
-  `--grafana agent-old` one that started seven hours before, `--grafana down` answers every request
-  with a 503, and `--grafana clear`, the default, serves the `Heartbeat` alert alone.
+  owner alert. `--grafana agent-new` adds an agent alert that started a minute before, and
+  `--grafana agent-old` adds one that started seven hours before. `--grafana down` answers every
+  request with a 503, and `--grafana clear`, the default, serves the `Heartbeat` alert alone.
 - The watcher keeps what it told stu in its reported file, in the run's folder, so each pass starts
   from what the passes before it left. Run `bun verify up --restart` for an empty file and an empty
   inbox.

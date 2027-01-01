@@ -19,7 +19,7 @@ key that stays the same from run to run. The watcher runs each check when it's d
   `grafana/` and a hash of Grafana's URL and token, and the `owner` check runs blind and keeps its
   faults. The `tcp` check still runs. The `agent-backstop` check opens a fault only once an agent
   alert has fired for more than six hours, and sends stu nothing when one starts. The `path` check
-  reports each alert in the `alert-path` folder but the `Heartbeat` alert. `run-watch` drives the
+  reports each alert in the `alert-path` folder except the `Heartbeat` alert. `run-watch` drives the
   `owner`, `agent-backstop` and `heartbeat` checks. Can't be driven: the `path` check, because
   `run-watch` writes none.
 - notices: the `missed` watch opens notices, each sent once and never recovered. Each check's
@@ -71,12 +71,13 @@ bun verify inbox
 bun verify action run-watch --port open --grafana agent-old
 bun verify inbox
 bun verify action run-watch --port open --grafana clear
+bun verify inbox
 ```
 
 - The `agent-new` pass serves an agent alert that started a minute before, and `inbox` shows no new
   message. The `agent-old` pass serves the same alert, started seven hours before, and `inbox` shows
   a `FAULT verify-grafana-agent-backstop:` message that says the alert has fired for over 6 hours.
-  The clear pass recovers it.
+  After the clear pass, `inbox` shows its `RECOVERED` message.
 - For a change to another kind, drive the `tcp` check to show the engine still opens and clears its
   faults, and name the kind in `--not-reached`.
 

@@ -127,11 +127,11 @@ sets what each part reports:
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
 `alert-path` episode that began inside its window and has cleared, except episodes of the
-`Heartbeat` alert and of agent alerts, which boxxy files as items. The live checks and `missed`
-select alerts by the same labels and folders. The window starts before the check's last run that
-returned faults, by a margin for Grafana's write lag, so an episode that started and cleared just
-before that run still reaches stu. An episode that began before the window is left out, because an
-earlier run of the live checks or of `missed` had the chance to report it.
+`Heartbeat` alert and of agent alerts. boxxy files agent alerts as items. The live checks and
+`missed` select alerts by the same labels and folders. The window starts before the check's last run
+that returned faults, by a margin for Grafana's write lag, so an episode that started and cleared
+just before that run still reaches stu. An episode that began before the window is left out, because
+an earlier run of the live checks or of `missed` had the chance to report it.
 
 Grafana answers with the newest changes, up to a limit, so a busy rule can push another rule's
 episode out of the read. When the read reaches the limit, `missed` reads each rule in a trusted
