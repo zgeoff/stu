@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { isWatchedBy } from './is-watched-by.ts';
+import { GRAFANA_WATCH_SCHEMA, isWatchedBy } from './is-watched-by.ts';
 import type { AlertFacts, GrafanaWatch } from './types.ts';
 
 test.each<[string, AlertFacts, GrafanaWatch[]]>([
@@ -30,7 +30,7 @@ test.each<[string, AlertFacts, GrafanaWatch[]]>([
     [],
   ],
 ])('it gives %s to the watches that report it', (_name, facts, watches) => {
-  const all: GrafanaWatch[] = ['path', 'owner', 'agent-backstop', 'heartbeat', 'missed'];
-
-  expect(all.filter((watch) => isWatchedBy(watch, facts))).toStrictEqual(watches);
+  expect(GRAFANA_WATCH_SCHEMA.options.filter((watch) => isWatchedBy(watch, facts))).toStrictEqual(
+    watches,
+  );
 });

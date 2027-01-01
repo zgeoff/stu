@@ -1,7 +1,7 @@
-// What the stand-in Grafana holds for one pass of the watcher: an owner alert firing beside a fresh
-// Heartbeat alert, an agent alert that started a minute ago or seven hours ago beside it, the
-// Heartbeat alert alone, or no answer but a 503 from the proxy in front of it.
-export type StandInGrafana = 'firing' | 'agent-new' | 'agent-old' | 'clear' | 'down';
+import type { z } from 'zod';
+import type { STAND_IN_GRAFANA_SCHEMA } from './stand-in-grafana-schema.ts';
+
+export type StandInGrafana = z.infer<typeof STAND_IN_GRAFANA_SCHEMA>;
 
 // A stand-in Grafana that serves for one pass, on the run's Grafana port.
 export interface GrafanaServer {

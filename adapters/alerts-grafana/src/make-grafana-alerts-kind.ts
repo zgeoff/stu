@@ -9,7 +9,7 @@ import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
 import { readAlertList } from './grafana/read-alert-list.ts';
 import { readRuleList } from './grafana/read-rule-list.ts';
 import { readStateChanges } from './grafana/read-state-changes.ts';
-import { isWatchedBy } from './is-watched-by.ts';
+import { GRAFANA_WATCH_SCHEMA, isWatchedBy } from './is-watched-by.ts';
 import { pickAlertFaults } from './pick-alert-faults.ts';
 import { pickHeartbeatFaults } from './pick-heartbeat-faults.ts';
 import type {
@@ -28,12 +28,7 @@ const GRAFANA_PARAMS = z.strictObject({
   token: z.string().min(1),
 
   // what the check reads, from the stu watcher's table in the observability design
-  watch: z.enum(['path', 'owner', 'agent-backstop', 'heartbeat', 'missed'], {
-    error: (issue) =>
-      issue.input === 'agent'
-        ? 'the agent watch is gone, because boxxy files each agent alert as an item; remove this check from the config'
-        : undefined,
-  }),
+  watch: GRAFANA_WATCH_SCHEMA,
 
   // the UIDs of the Grafana folders whose alerts stu hears in full. An alert whose rule sits in any
   // other folder reaches stu with none of the text its rule's author wrote, because whoever may edit

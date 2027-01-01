@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ALERT_WATCH_SCHEMA } from './is-watched-by.ts';
 import { pickAlertFaults } from './pick-alert-faults.ts';
 import type { AlertWatch } from './pick-alert-faults.ts';
 import type { GrafanaAlert } from './types.ts';
@@ -57,10 +58,11 @@ test.each<[AlertWatch, string[]]>([
 
 test('it gives every watch faults, and no notices', () => {
   const ctx = setupTest();
-  const watches: AlertWatch[] = ['path', 'owner', 'agent-backstop'];
 
   expect(
-    watches.flatMap((watch) => ctx.pick(watch)).some((fault) => fault.isNotice === true),
+    ALERT_WATCH_SCHEMA.options
+      .flatMap((watch) => ctx.pick(watch))
+      .some((fault) => fault.isNotice === true),
   ).toBeFalse();
 });
 

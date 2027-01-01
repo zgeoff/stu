@@ -6,16 +6,17 @@ import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-cont
 import { systemClock } from '@zgeoff/std';
 import { createFakeClock, runClockUntil } from '@zgeoff/testing/clock';
 import { formatGrafanaDownKey } from './format-grafana-down-key.ts';
+import { GRAFANA_WATCH_SCHEMA } from './is-watched-by.ts';
 import { makeGrafanaAlertsKind } from './make-grafana-alerts-kind.ts';
 import type { GrafanaAlertsPorts } from './make-grafana-alerts-kind.ts';
 import { buildMockGrafanaAlert } from './test-utils/build-mock-grafana-alert.ts';
 import { startStubGrafana } from './test-utils/start-stub-grafana.ts';
+import type { GrafanaWatch } from './types.ts';
 
-type Watch = 'path' | 'owner' | 'agent-backstop' | 'heartbeat' | 'missed';
+// A check's watch, or a name the kind no longer takes, such as the retired agent watch.
+type Watch = GrafanaWatch | 'agent';
 
-function setupTest(
-  watches: readonly Watch[] = ['path', 'owner', 'agent-backstop', 'heartbeat', 'missed'],
-) {
+function setupTest(watches: readonly Watch[] = GRAFANA_WATCH_SCHEMA.options) {
   const stub = startStubGrafana();
   const file: { state: Reported } = { state: { faults: {}, lastRun: {} } };
   const notifier = buildStubNotifier([{ kind: 'sent' }]);
@@ -233,24 +234,46 @@ test('it tells stu why the Heartbeat is missing when another folder takes the al
   ]);
 });
 
-test('it sends stu nothing when an agent alert starts, and tells it once the alert has fired for over 6 hours', async () => {
-  const ctx = setupTest(['path', 'owner', 'agent-backstop', 'missed']);
+test('it sends stu nothing for an agent alert that has fired for exactly 6 hours', async () => {
+  const ctx = setupTest();
 
   ctx.stub.grafana.alerts = [
-    ctx.buildAgentAlert('CronJobStale', 'aa00000000000000', '2026-11-17T02:01:00.000Z'),
+    ctx.heartbeat,
+    ctx.buildAgentAlert('CronJobStale', 'aa00000000000000', '2026-11-17T02:00:00.000Z'),
   ];
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([]);
+});
+
+test('it tells stu, through agent-backstop alone, of an agent alert that has fired for over 6 hours', async () => {
+  const ctx = setupTest();
+
+  ctx.stub.grafana.alerts = [
+    ctx.heartbeat,
+    ctx.buildAgentAlert('CronJobStale', 'aa00000000000000', '2026-11-17T01:59:59.000Z'),
+  ];
+
+  await ctx.runAt('2026-11-17T08:00:00Z');
+
+  expect(ctx.texts()).toStrictEqual([
+    expect.stringMatching(
+      /^FAULT agent-backstop:CronJobStale\/aa00000000000000: CronJobStale has fired for over 6 hours, since 2026-11-17T01:59:59.000Z, and no agent has cleared it · /u,
+    ),
+  ]);
+});
+
+test('it tells stu once to remove a check that still names the agent watch, and nothing of the agent alert', async () => {
+  const ctx = setupTest(['agent']);
+
+  ctx.stub.grafana.alerts = [ctx.buildAgentAlert('CronJobStale', 'aa00000000000000')];
 
   await ctx.runAt('2026-11-17T08:00:00Z');
   await ctx.runAt('2026-11-17T08:01:00Z');
 
-  expect(ctx.texts()).toStrictEqual([]);
-
-  await ctx.runAt('2026-11-17T08:02:00Z');
-
   expect(ctx.texts()).toStrictEqual([
-    expect.stringMatching(
-      /^FAULT agent-backstop:CronJobStale\/aa00000000000000: CronJobStale has fired for over 6 hours, since 2026-11-17T02:01:00.000Z, and no agent has cleared it · /u,
-    ),
+    'FAULT agent: cannot run: watch: the agent watch is gone, because boxxy files each agent alert as an item; remove this check from the config',
   ]);
 });
 
@@ -449,21 +472,6 @@ test('it throws on a param its schema does not list', async () => {
   };
 
   await expect(kind(params, buildMockKindContext())).rejects.toThrow();
-});
-
-test('it tells stu to remove a check that still names the agent watch', async () => {
-  const ctx = setupTest();
-  const kind = makeGrafanaAlertsKind(ctx.ports);
-
-  const params = {
-    grafanaURL: 'https://grafana.example.invalid',
-    token: 'glsa_test_token',
-    watch: 'agent',
-  };
-
-  await expect(kind(params, buildMockKindContext())).rejects.toThrow(
-    'the agent watch is gone, because boxxy files each agent alert as an item; remove this check from the config',
-  );
 });
 
 test('it reads Grafana with the token as a bearer token', async () => {

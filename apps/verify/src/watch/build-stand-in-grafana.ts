@@ -4,10 +4,7 @@ import type { StandInGrafana } from './types.ts';
 
 // The bearer token the watcher's config gives its alerts-grafana checks.
 export const STAND_IN_GRAFANA_TOKEN = 'verify-grafana-token';
-const SEVEN_HOURS_MS = 7 * 60 * 60_000;
 
-// Builds what the stand-in Grafana holds for a scenario, with alerts that started a minute before
-// nowMs, apart from the old agent alert, and a Heartbeat alert scraped at nowMs.
 export function buildStandInGrafana(scenario: StandInGrafana, nowMs: number): StubGrafana {
   const startsAt = new Date(nowMs - 60_000).toISOString();
 
@@ -25,12 +22,13 @@ export function buildStandInGrafana(scenario: StandInGrafana, nowMs: number): St
     startsAt,
   };
 
+  // the agent-backstop check tells stu of an agent alert only once it has fired for over six hours
+  const sevenHoursAgo = new Date(nowMs - 7 * 60 * 60_000).toISOString();
+
   return match(scenario)
     .with('firing', () => withAlerts([heartbeat, owner]))
     .with('agent-new', () => withAlerts([heartbeat, buildAgent(startsAt)]))
-    .with('agent-old', () =>
-      withAlerts([heartbeat, buildAgent(new Date(nowMs - SEVEN_HOURS_MS).toISOString())]),
-    )
+    .with('agent-old', () => withAlerts([heartbeat, buildAgent(sevenHoursAgo)]))
     .with('clear', () => withAlerts([heartbeat]))
     .with('down', () => ({
       token: STAND_IN_GRAFANA_TOKEN,
@@ -52,7 +50,6 @@ function withAlerts(alerts: StubGrafana['alerts']): StubGrafana {
   };
 }
 
-// The agent-backstop check tells stu of an agent alert once it has fired for over six hours.
 function buildAgent(startsAt: string): StubGrafana['alerts'][number] {
   return {
     labels: { alertname: 'VerifyCronJobStale', acts: 'agent', grafana_folder: 'services' },

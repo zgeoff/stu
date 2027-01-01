@@ -1,5 +1,7 @@
 import type { FetchHTTP } from '@stu/model';
 import type { Clock } from '@zgeoff/std';
+import type { z } from 'zod';
+import type { GRAFANA_WATCH_SCHEMA } from './is-watched-by.ts';
 
 export interface GrafanaSource {
   readonly fetch: FetchHTTP;
@@ -92,5 +94,4 @@ export interface AlertFacts {
   readonly folder: string | null;
 }
 
-// The watches of the alerts-grafana kind, from the stu watcher's table in the observability design.
-export type GrafanaWatch = 'path' | 'owner' | 'agent-backstop' | 'heartbeat' | 'missed';
+export type GrafanaWatch = z.infer<typeof GRAFANA_WATCH_SCHEMA>;

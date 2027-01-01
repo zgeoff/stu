@@ -12,6 +12,7 @@ import { RUN_ENDPOINTS_SCHEMA } from './run/run-endpoints-schema.ts';
 import { REPORTED_FILE } from './watch/build-watch-config.ts';
 import { runWatch } from './watch/run-watch.ts';
 import { serveStandInGrafana } from './watch/serve-stand-in-grafana.ts';
+import { STAND_IN_GRAFANA_SCHEMA } from './watch/stand-in-grafana-schema.ts';
 import type { ListenHTTP } from './watch/types.ts';
 
 export function createVerifyRegistry(): Wringer {
@@ -30,7 +31,7 @@ export function createVerifyRegistry(): Wringer {
       targets: ['local'],
       input: z.strictObject({
         port: z.enum(['closed', 'open']),
-        grafana: z.enum(['firing', 'agent-new', 'agent-old', 'clear', 'down']).default('clear'),
+        grafana: STAND_IN_GRAFANA_SCHEMA.default('clear'),
       }),
       data: z.strictObject({ stdout: z.string() }),
       timeoutMs: 60_000,
