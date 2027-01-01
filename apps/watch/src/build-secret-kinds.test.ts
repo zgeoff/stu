@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
+import { makeGrafanaAlertsKind } from '@stu/alerts-grafana';
 import { makeStubKind } from '@stu/faults/test-utils/make-stub-kind';
 import { buildMockKindContext } from '@stu/model/test-utils/build-mock-kind-context';
 import { buildStubSecrets } from '@stu/model/test-utils/build-stub-secrets';
+import { systemClock } from '@zgeoff/std';
 import { z } from 'zod';
 import { buildSecretKinds } from './build-secret-kinds.ts';
 
@@ -378,4 +380,53 @@ test('it masks a read value in both fields of a blind result', async () => {
     isBlind: true,
     cause: { key: 'down/[secret at token]', reason: 'refused [secret at token]' },
   });
+});
+
+test("it throws a kind's param error before it reads a secret, so an unread secret can't hide it", async () => {
+  const stub = buildStubSecrets({});
+  const kind = makeStubKind([[]]);
+
+  const checked = Object.assign(kind, {
+    checkParams: () => {
+      throw new Error('the test watch is gone');
+    },
+  });
+
+  const kinds = buildSecretKinds({ 'alerts-grafana': checked }, stub.secrets);
+
+  const run = kinds['alerts-grafana']?.(
+    { watch: 'gone', token: 'op://vault-test/item-missing/credential' },
+    buildMockKindContext(),
+  );
+
+  await expect(run).rejects.toThrowWithMessage(Error, 'the test watch is gone');
+
+  expect([stub.reads, kind.mock.calls]).toStrictEqual([[], []]);
+});
+
+test('it tells a check that still names the agent watch to go, while its token cannot be read', async () => {
+  const stub = buildStubSecrets({});
+
+  const kinds = buildSecretKinds(
+    {
+      'alerts-grafana': makeGrafanaAlertsKind({
+        fetch: () => Promise.reject(new Error('the test reads no Grafana')),
+        clock: systemClock,
+      }),
+    },
+    stub.secrets,
+  );
+
+  const run = kinds['alerts-grafana']?.(
+    {
+      grafanaURL: 'https://grafana.example.invalid',
+      token: 'op://vault-test/item-missing/credential',
+      watch: 'agent',
+    },
+    buildMockKindContext(),
+  );
+
+  await expect(run).rejects.toThrow(
+    'the agent watch is gone, because boxxy files each agent alert as an item; remove this check from the config',
+  );
 });

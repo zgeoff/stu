@@ -34,6 +34,7 @@ function makeSecretKind(
   readSecret: (reference: string) => Promise<SecretAnswer>,
 ): Kind {
   return async (params, context) => {
+    kind.checkParams?.(params);
     const references = collectSecretReferences(params, []);
 
     const answers = await Promise.all(

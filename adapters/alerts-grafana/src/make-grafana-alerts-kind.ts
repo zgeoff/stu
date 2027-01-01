@@ -80,7 +80,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
     return read;
   };
 
-  return async (params, context) => {
+  const run: Kind = async (params, context) => {
     const grafana = GRAFANA_PARAMS.parse(params);
 
     const source: GrafanaSource = {
@@ -129,6 +129,8 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
 
     return result;
   };
+
+  return Object.assign(run, { checkParams });
 }
 
 async function readRuleBook(source: GrafanaSource): Promise<GrafanaRead<RuleBook>> {
@@ -319,4 +321,11 @@ function buildCutNotice(sinceMs: number): Fault {
     line: `Grafana's alert state history holds more than ${MAX_CHANGES} changes since ${since}, so stu-watch read each trusted rule's history on its own, and may have missed episodes of alerts from folders it doesn't trust; look in Grafana for those`,
     isNotice: true,
   };
+}
+
+// The params a check can get wrong whatever its token holds, such as a watch the kind no longer has.
+const SECRET_FREE_PARAMS = z.looseObject({ watch: GRAFANA_WATCH_SCHEMA });
+
+function checkParams(params: Readonly<Record<string, unknown>>): void {
+  SECRET_FREE_PARAMS.parse(params);
 }

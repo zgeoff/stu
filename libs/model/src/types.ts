@@ -42,10 +42,13 @@ export interface KindContext {
 
 // A check kind: from its params to the faults it sees now, and the keys it can't see. It throws when
 // it cannot look at all.
-export type Kind = (
-  params: Readonly<Record<string, unknown>>,
-  context: KindContext,
-) => Promise<KindResult>;
+export interface Kind {
+  (params: Readonly<Record<string, unknown>>, context: KindContext): Promise<KindResult>;
+
+  // Throws on a param that is wrong whatever its secrets hold. The watcher calls it before it reads
+  // the check's secrets, so a secret that can't be read never hides the param's error from stu.
+  readonly checkParams?: (params: Readonly<Record<string, unknown>>) => void;
+}
 
 export type KindTable = Readonly<Record<string, Kind>>;
 

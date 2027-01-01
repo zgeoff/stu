@@ -82,6 +82,9 @@ holds no raw token. The watcher reads only the references of the checks that are
   fault with the param's path and the cause, such as
   `the secret at slots.1.token: op read failed (exit 1)`, and never the reference or a value. The
   other checks run.
+- A kind can check the params that no secret changes before the watcher reads any reference, so a
+  wrong param reaches stu even while a secret can't be read. `alerts-grafana` checks its `watch`
+  that way, so a check that still names the removed `agent` watch tells stu to remove it.
 - A check reads all its references at once, because one `op read` takes several seconds and the
   check's timeout covers its reads. Each read has its own limit, well inside the check timeout, so a
   hung read fails with a fault that names its param, and the kind keeps time for its own requests.
