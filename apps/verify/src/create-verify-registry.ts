@@ -25,12 +25,12 @@ export function createVerifyRegistry(): Wringer {
     .action({
       name: 'run-watch',
       summary:
-        "Run the watcher once, with one tcp check on the run's probe port, while that port is closed or open, and two alerts-grafana checks on a stand-in Grafana whose owner alert is firing or clear, or which is down",
+        "Run the watcher once, with one tcp check on the run's probe port, while that port is closed or open, and three alerts-grafana checks on a stand-in Grafana that holds a firing owner alert, a new or a 7-hour-old agent alert, or only its Heartbeat, or which is down",
       effect: 'write',
       targets: ['local'],
       input: z.strictObject({
         port: z.enum(['closed', 'open']),
-        grafana: z.enum(['firing', 'clear', 'down']).default('clear'),
+        grafana: z.enum(['firing', 'agent-new', 'agent-old', 'clear', 'down']).default('clear'),
       }),
       data: z.strictObject({ stdout: z.string() }),
       timeoutMs: 60_000,

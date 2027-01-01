@@ -17,16 +17,18 @@ key that stays the same from run to run. The watcher runs each check when it's d
 - alerts-grafana: an `owner` check opens one fault for each firing alert it reads, keyed by the
   alert name and fingerprint. While Grafana can't be read, the `heartbeat` check opens a fault keyed
   `grafana/` and a hash of Grafana's URL and token, and the `owner` check runs blind and keeps its
-  faults. The `tcp` check still runs. `path` skips the `Heartbeat` alert, and `agent-backstop` opens
-  a fault only once an agent alert has fired for more than six hours. `run-watch` drives the `owner`
-  and `heartbeat` watches.
+  faults. The `tcp` check still runs. The `agent-backstop` check opens a fault only once an agent
+  alert has fired for more than six hours, and sends stu nothing when one starts. The `path` check
+  reports each alert in the `alert-path` folder but the `Heartbeat` alert. `run-watch` drives the
+  `owner`, `agent-backstop` and `heartbeat` checks. Can't be driven: the `path` check, because
+  `run-watch` writes none.
 - notices: the `missed` watch opens notices, each sent once and never recovered. Each check's
   notices of a run go out in one or more messages, with at most 50 notices in a message. Can't be
   driven: `run-watch` writes no `missed` check, and its stand-in Grafana holds no alert state
   history.
 - the other kinds: `memory`, `disk`, `http`, `session-dead`, `session-stuck`, `alerts-axiom` and
-  `quota-anthropic`. Can't be driven: `run-watch` writes only a `tcp` check and two `alerts-grafana`
-  checks.
+  `quota-anthropic`. Can't be driven: `run-watch` writes only a `tcp` check and three
+  `alerts-grafana` checks.
 
 ## How a user reaches it
 
@@ -61,6 +63,20 @@ bun verify inbox
   `FAULT` and a `RECOVERED` message for each. With `--port closed`, the first pass also opens
   `verify-port`'s fault, because the `tcp` check runs whatever Grafana answers. The fault stays open
   while the port stays closed, so later closed passes send no new `FAULT` for it.
+- For the `agent-backstop` check, run the passes below after the owner passes above:
+
+```wringer
+bun verify action run-watch --port open --grafana agent-new
+bun verify inbox
+bun verify action run-watch --port open --grafana agent-old
+bun verify inbox
+bun verify action run-watch --port open --grafana clear
+```
+
+- The `agent-new` pass serves an agent alert that started a minute before, and `inbox` shows no new
+  message. The `agent-old` pass serves the same alert, started seven hours before, and `inbox` shows
+  a `FAULT verify-grafana-agent-backstop:` message that says the alert has fired for over 6 hours.
+  The clear pass recovers it.
 - For a change to another kind, drive the `tcp` check to show the engine still opens and clears its
   faults, and name the kind in `--not-reached`.
 

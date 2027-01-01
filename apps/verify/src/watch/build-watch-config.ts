@@ -23,7 +23,7 @@ export function buildWatchConfig(session: string, ports: WatchPorts): WatchConfi
         host: '127.0.0.1',
         port: ports.probePort,
       },
-      ...(['owner', 'heartbeat'] as const).map((watch) => ({
+      ...(['owner', 'agent-backstop', 'heartbeat'] as const).map((watch) => ({
         id: `verify-grafana-${watch}`,
         kind: 'alerts-grafana',
         grafanaURL,

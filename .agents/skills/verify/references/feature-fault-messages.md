@@ -13,8 +13,8 @@ atc session from a local program named `stu-watch`.
   the same fault, and says when it began failing.
 - partial and removed: a check that still fails recovers each fault key it no longer sees, and a
   check the owner removes from the config recovers all its faults. Can't be driven: `run-watch`
-  writes the same three checks each pass, `verify-port` and two `alerts-grafana` checks. Each has at
-  most one fault key at a time, and that key stays the same while it fails: the stand-in Grafana
+  writes the same four checks each pass, `verify-port` and three `alerts-grafana` checks. Each has
+  at most one fault key at a time, and that key stays the same while it fails: the stand-in Grafana
   serves every pass of a run on one port, so two `--grafana down` passes in a row keep one
   `verify-grafana-heartbeat` fault open.
 - quiet: a pass that finds the same faults as the last pass sends nothing, so stu never hears about

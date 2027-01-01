@@ -119,8 +119,7 @@ sets what each part reports:
 - `owner` opens a fault for each firing alert it reads.
 - `path` opens a fault for each firing alert it reads, except the `Heartbeat` alert.
 - `agent-backstop` opens a fault for an agent alert only once the alert has fired for more than six
-  hours. boxxy files each agent alert as an item when it starts, so this check reaches stu only for
-  an alert that boxxy refused, or one whose item ended while it still fires.
+  hours.
 - `heartbeat` reports what stops every other check reading Grafana, such as a refused token, and a
   `Heartbeat` alert that is missing or stale. It counts only a `Heartbeat` alert whose rule sits in
   one of its `trustedFolders`.
