@@ -36,11 +36,9 @@ function setupTest() {
   );
 
   return {
-    pick: (watch: AlertWatch, startedAfter: string | null = null) =>
+    pick: (watch: AlertWatch) =>
       pickAlertFaults(watch, alerts, {
         atMs: Temporal.Instant.from('2026-11-17T08:00:00Z').epochMilliseconds,
-        startedAfterMs:
-          startedAfter === null ? null : Temporal.Instant.from(startedAfter).epochMilliseconds,
         rules,
         trustedFolders: new Set(['folder-host', 'folder-services', 'folder-alert-path']),
       }),
@@ -51,26 +49,19 @@ test.each<[AlertWatch, string[]]>([
   ['path', ['BoxxyDown/BoxxyDown-fp']],
   ['owner', ['DiskFull/DiskFull-fp']],
   ['agent-backstop', ['Old/Old-fp']],
-  ['agent', ['Old/Old-fp/2026-11-17T01:59:59Z', 'New/New-fp/2026-11-17T02:00:00Z']],
 ])('it gives the %s watch a fault for each alert it reports', (watch, keys) => {
   const ctx = setupTest();
 
   expect(ctx.pick(watch).map((fault) => fault.key)).toStrictEqual(keys);
 });
 
-test('it gives the agent watch notices, and the others faults', () => {
+test('it gives every watch faults, and no notices', () => {
   const ctx = setupTest();
+  const watches: AlertWatch[] = ['path', 'owner', 'agent-backstop'];
 
-  expect(ctx.pick('agent').every((fault) => fault.isNotice === true)).toBeTrue();
-  expect(ctx.pick('owner').some((fault) => fault.isNotice === true)).toBeFalse();
-});
-
-test('it gives the agent watch only the alerts that started after the last run', () => {
-  const ctx = setupTest();
-
-  expect(ctx.pick('agent', '2026-11-17T01:59:59Z').map((fault) => fault.key)).toStrictEqual([
-    'New/New-fp/2026-11-17T02:00:00Z',
-  ]);
+  expect(
+    watches.flatMap((watch) => ctx.pick(watch)).some((fault) => fault.isNotice === true),
+  ).toBeFalse();
 });
 
 test.each([
@@ -89,7 +80,6 @@ test.each([
     ],
     {
       atMs: 0,
-      startedAfterMs: null,
       rules: new Map([['x', { name: 'x', folder, folderUID, labels: {}, annotations: {} }]]),
       trustedFolders: new Set(['folder-host']),
     },

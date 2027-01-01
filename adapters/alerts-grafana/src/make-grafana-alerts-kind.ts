@@ -28,7 +28,12 @@ const GRAFANA_PARAMS = z.strictObject({
   token: z.string().min(1),
 
   // what the check reads, from the stu watcher's table in the observability design
-  watch: z.enum(['path', 'owner', 'agent-backstop', 'agent', 'heartbeat', 'missed']),
+  watch: z.enum(['path', 'owner', 'agent-backstop', 'heartbeat', 'missed'], {
+    error: (issue) =>
+      issue.input === 'agent'
+        ? 'the agent watch is gone, because boxxy files each agent alert as an item; remove this check from the config'
+        : undefined,
+  }),
 
   // the UIDs of the Grafana folders whose alerts stu hears in full. An alert whose rule sits in any
   // other folder reaches stu with none of the text its rule's author wrote, because whoever may edit
@@ -42,10 +47,6 @@ export interface GrafanaAlertsPorts {
   // the watcher's clock, which times each request to Grafana out
   readonly clock: Pick<Clock, 'sleep'>;
 }
-
-// Grafana hands an alert to its alert list a few seconds after the evaluation it stamps, so an alert
-// that started just before the last run may have been out of sight then.
-const WRITE_LAG_MS = 30_000;
 
 // A run's reads of one Grafana, which its checks share.
 interface RunReads {
@@ -114,7 +115,7 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
       .with('missed', () =>
         readMissedFaults(source, context, { rules: runReads.rules, trustedFolders, downKey }),
       )
-      .with('path', 'owner', 'agent-backstop', 'agent', async (watch) => {
+      .with('path', 'owner', 'agent-backstop', async (watch) => {
         const read = await view;
 
         return match(read)
@@ -122,10 +123,6 @@ export function makeGrafanaAlertsKind(ports: GrafanaAlertsPorts): Kind {
           .with({ kind: 'read' }, (held) =>
             pickAlertFaults(watch, held.value.alerts, {
               atMs,
-              startedAfterMs:
-                context.lastSeenAt === null
-                  ? null
-                  : context.lastSeenAt.epochMilliseconds - WRITE_LAG_MS,
               rules: held.value.rules,
               trustedFolders,
             }),
@@ -210,6 +207,10 @@ const FIRST_LOOK_BACK_MS = 60 * 60_000;
 // A PC off for longer than this hears only of the latest week.
 const MAX_LOOK_BACK_MS = 7 * 24 * 60 * 60_000;
 const MAX_CHANGES = 5000;
+
+// Grafana writes an alert's state change to its state history a few seconds after the evaluation it
+// stamps, so an episode that started just before the last run may have been out of sight then.
+const WRITE_LAG_MS = 30_000;
 
 // The missed check needs the rule list to tell a trusted rule from another, so it runs blind while
 // the rule list can't be read, and the heartbeat check tells stu why. It reads the history whatever

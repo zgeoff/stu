@@ -17,7 +17,7 @@ test.each<[string, AlertFacts, GrafanaWatch[]]>([
   [
     'an agent alert in the alert path',
     { labels: { alertname: 'PodCrash', acts: 'agent' }, folder: 'alert-path' },
-    ['path', 'agent-backstop', 'agent'],
+    ['path', 'agent-backstop'],
   ],
   [
     'a heartbeat whose rule the rule list does not place',
@@ -30,7 +30,7 @@ test.each<[string, AlertFacts, GrafanaWatch[]]>([
     [],
   ],
 ])('it gives %s to the watches that report it', (_name, facts, watches) => {
-  const all: GrafanaWatch[] = ['path', 'owner', 'agent-backstop', 'agent', 'heartbeat', 'missed'];
+  const all: GrafanaWatch[] = ['path', 'owner', 'agent-backstop', 'heartbeat', 'missed'];
 
   expect(all.filter((watch) => isWatchedBy(watch, facts))).toStrictEqual(watches);
 });

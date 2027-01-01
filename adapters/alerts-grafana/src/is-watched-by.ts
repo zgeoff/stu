@@ -14,10 +14,10 @@ export function isWatchedBy(watch: GrafanaWatch, facts: AlertFacts): boolean {
       .with('heartbeat', () => isHeartbeat)
       .with('path', () => isPath && !isHeartbeat)
       .with('owner', () => isOwner)
-      .with('agent-backstop', 'agent', () => isAgent)
+      .with('agent-backstop', () => isAgent)
 
-      // the heartbeat fires always, so a gap in it is no episode, and the agent watch tells stu of an
-      // agent alert as it starts
+      // the heartbeat fires always, so a gap in it is no episode, and boxxy files each agent alert as
+      // an item when it starts
       .with('missed', () => !isHeartbeat && !isAgent && (isOwner || isPath))
       .exhaustive()
   );

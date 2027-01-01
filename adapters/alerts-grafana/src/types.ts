@@ -93,4 +93,4 @@ export interface AlertFacts {
 }
 
 // The watches of the alerts-grafana kind, from the stu watcher's table in the observability design.
-export type GrafanaWatch = 'path' | 'owner' | 'agent-backstop' | 'agent' | 'heartbeat' | 'missed';
+export type GrafanaWatch = 'path' | 'owner' | 'agent-backstop' | 'heartbeat' | 'missed';

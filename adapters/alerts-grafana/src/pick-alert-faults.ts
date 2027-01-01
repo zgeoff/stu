@@ -5,16 +5,13 @@ import { isWatchedBy } from './is-watched-by.ts';
 import type { GrafanaAlert, RuleBook } from './types.ts';
 
 // The watches that turn the alert list into faults, one per alert.
-export type AlertWatch = 'path' | 'owner' | 'agent-backstop' | 'agent';
+export type AlertWatch = 'path' | 'owner' | 'agent-backstop';
 
 // An agent alert this old has outlived the boxxy item that should have fixed it.
 const BACKSTOP_AFTER_MS = 6 * 60 * 60_000;
 
 export interface AlertFaultOptions {
   readonly atMs: number;
-
-  // the agent watch reports only alerts that started after this; null: every alert, on a first run
-  readonly startedAfterMs: number | null;
 
   // Grafana's rules, which place each alert in its folder
   readonly rules: RuleBook;
@@ -57,20 +54,6 @@ export function pickAlertFaults(
             alert,
             `${getAlertName(alert, options)} has fired for over 6 hours, since ${alert.startsAt}, and no agent has cleared it`,
           ),
-        })),
-    )
-    .with('agent', () =>
-      watched
-        .filter(
-          (alert) => options.startedAfterMs === null || toStartMs(alert) > options.startedAfterMs,
-        )
-        .map((alert) => ({
-          key: `${formatInstanceKey(alert, options)}/${alert.startsAt}`,
-          line: formatLine(
-            alert,
-            `${getAlertName(alert, options)} started firing at ${alert.startsAt}`,
-          ),
-          isNotice: true as const,
         })),
     )
     .exhaustive();

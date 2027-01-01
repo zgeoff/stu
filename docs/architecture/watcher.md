@@ -119,10 +119,8 @@ sets what each part reports:
 - `owner` opens a fault for each firing alert it reads.
 - `path` opens a fault for each firing alert it reads, except the `Heartbeat` alert.
 - `agent-backstop` opens a fault for an agent alert only once the alert has fired for more than six
-  hours.
-- `agent` opens a notice for each alert that started firing after its check's last run that returned
-  faults, less the lag Grafana takes to write an alert. Its first run reports every firing agent
-  alert.
+  hours. boxxy files each agent alert as an item when it starts, so this check reaches stu only for
+  an alert that boxxy refused, or one whose item ended while it still fires.
 - `heartbeat` reports what stops every other check reading Grafana, such as a refused token, and a
   `Heartbeat` alert that is missing or stale. It counts only a `Heartbeat` alert whose rule sits in
   one of its `trustedFolders`.
@@ -130,11 +128,11 @@ sets what each part reports:
 `missed` reads Grafana's annotations, where Grafana's default state history backend keeps each
 change of an alert's state, tagged with the alert's labels. It opens a notice for each `owner` or
 `alert-path` episode that began inside its window and has cleared, except episodes of the
-`Heartbeat` alert and of agent alerts, which the `agent` check reports as they start. The live
-checks and `missed` select alerts by the same labels and folders. The window starts before the
-check's last run that returned faults, by a margin for Grafana's write lag, so an episode that
-started and cleared just before that run still reaches stu. An episode that began before the window
-is left out, because an earlier run of the live checks or of `missed` had the chance to report it.
+`Heartbeat` alert and of agent alerts, which boxxy files as items. The live checks and `missed`
+select alerts by the same labels and folders. The window starts before the check's last run that
+returned faults, by a margin for Grafana's write lag, so an episode that started and cleared just
+before that run still reaches stu. An episode that began before the window is left out, because an
+earlier run of the live checks or of `missed` had the chance to report it.
 
 Grafana answers with the newest changes, up to a limit, so a busy rule can push another rule's
 episode out of the read. When the read reaches the limit, `missed` reads each rule in a trusted
